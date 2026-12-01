@@ -20,9 +20,10 @@ export const syncGeneratedInstitutionTour = async (institutionId, adminId) => {
   if (!institutionId) throw new Error("An institution ID is required to generate a tour.");
 
   const institutionRef = doc(db, "institutions", institutionId);
-  const [landmarkSnapshot, floorPlanSnapshot] = await Promise.all([
+  const [landmarkSnapshot, floorPlanSnapshot, landmarkFloorPlanSnapshot] = await Promise.all([
     getDocs(query(collection(db, "landmarks"), where("institutionId", "==", institutionId))),
     getDoc(doc(db, "floorPlans", institutionId)),
+    getDocs(query(collection(db, "landmarkFloorPlans"), where("institutionId", "==", institutionId))),
   ]);
   const landmarks = landmarkSnapshot.docs
     .map((item) => ({ id: item.id, ...item.data() }))
@@ -39,6 +40,23 @@ export const syncGeneratedInstitutionTour = async (institutionId, adminId) => {
       getTimestampMillis(right.updatedAt || right.createdAt) -
       getTimestampMillis(left.updatedAt || left.createdAt),
   )[0];
+  const landmarkFloorPlans = Object.fromEntries(
+    landmarkFloorPlanSnapshot.docs
+      .map((item) => ({ id: item.id, ...item.data() }))
+      .filter((item) => item.landmarkId === item.id && landmarks.some((landmark) => landmark.id === item.id))
+      .map((item) => [item.landmarkId, {
+        name: item.name || "",
+        fileType: item.fileType || "",
+        url: item.url || "",
+      }]),
+  );
+  const legacyFloorPlanUrl = floorPlanSnapshot.exists()
+    ? floorPlanSnapshot.data().url || ""
+    : "";
+  const compatibleFloorPlanUrl =
+    legacyFloorPlanUrl ||
+    landmarks.map((landmark) => landmarkFloorPlans[landmark.id]?.url).find(Boolean) ||
+    "";
   const newTourRef = doc(collection(db, "tours"));
 
   const tourId = await runTransaction(db, async (transaction) => {
@@ -77,7 +95,8 @@ export const syncGeneratedInstitutionTour = async (institutionId, adminId) => {
       duration: 30,
       status: "Published",
       imageUrl: coverLandmark?.imageUrl || "",
-      floorPlan: floorPlanSnapshot.exists() ? floorPlanSnapshot.data().url || "" : "",
+      floorPlan: compatibleFloorPlanUrl,
+      floorPlansByLandmark: landmarkFloorPlans,
       landmarkIds: landmarks.map((landmark) => landmark.id),
       landmarkCount: landmarks.length,
       moduleIds: existingTour.moduleIds || [],

@@ -1,5 +1,5 @@
 import React, { FormEvent, useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { getFirebaseErrorMessage } from "../../lib/firebaseErrorMessage";
 import styles from "./Login.module.css";
@@ -12,7 +12,6 @@ const PasswordChange: React.FC = () => {
     changePassword,
     logout,
   } = useAuth();
-  const navigate = useNavigate();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -57,14 +56,9 @@ const PasswordChange: React.FC = () => {
     setSaving(true);
     try {
       const result = await changePassword(currentPassword, newPassword);
-      if (result.warning) window.alert(result.warning);
-      navigate(
-        currentRole === "3d-modeler"
-          ? "/3d-modeler"
-          : currentRole === "institution"
-            ? "/institution/dashboard"
-            : "/admin/dashboard",
-      );
+      await logout({
+        notice: result.warning || "Your password was updated. Sign in with your new password.",
+      });
     } catch (changeError) {
       console.error("Password change failed:", changeError);
       setError(
@@ -178,7 +172,7 @@ const PasswordChange: React.FC = () => {
             <button
               type="button"
               className={styles.btnBack}
-              onClick={logout}
+              onClick={() => logout()}
               disabled={saving}
             >
               Sign out

@@ -49,6 +49,18 @@ const getAssignedInstitutionIds = (profileData) => {
   return [...new Set([...list, ...single])];
 };
 
+const getSafeAssetUrl = (value) => {
+  if (typeof value !== "string") return "";
+  try {
+    const url = new URL(value);
+    return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password
+      ? url.href
+      : "";
+  } catch {
+    return "";
+  }
+};
+
 const ModelerWorkspace = () => {
   const { currentUser } = useAuth();
   const [assignedInstitutions, setAssignedInstitutions] = useState([]);
@@ -56,6 +68,7 @@ const ModelerWorkspace = () => {
   const [contents, setContents] = useState([]);
   const [landmarks, setLandmarks] = useState([]);
   const [pois, setPois] = useState([]);
+  const [floorPlan, setFloorPlan] = useState(null);
   const [selectedLandmarkId, setSelectedLandmarkId] = useState("");
   const [title, setTitle] = useState("");
   const [file, setFile] = useState(null);
@@ -85,7 +98,7 @@ const ModelerWorkspace = () => {
     if (filePreviewUrl) URL.revokeObjectURL(filePreviewUrl);
   }, [filePreviewUrl]);
 
-  // Load assigned institutions for the developer
+  // Load institutions assigned to this Designer
   useEffect(() => {
     if (!currentUser) {
       setLoading(false);
@@ -101,7 +114,7 @@ const ModelerWorkspace = () => {
         if (disposed) return;
         const ids = getAssignedInstitutionIds(profile.data());
         if (!profile.exists() || ids.length === 0) {
-          setError("Your 3D Modeler account must be assigned to at least one institution.");
+          setError("Your Designer account must be assigned to at least one institution.");
           setAssignedInstitutions([]);
           setInstitutionId("");
           setLoading(false);
@@ -124,8 +137,8 @@ const ModelerWorkspace = () => {
         setLoading(false);
       } catch (profileError) {
         if (disposed) return;
-        console.error("Unable to load 3D Modeler workspace profile:", profileError);
-        setError(getFirebaseErrorMessage(profileError, "Unable to load your 3D Modeler workspace."));
+        console.error("Unable to load Designer workspace profile:", profileError);
+        setError(getFirebaseErrorMessage(profileError, "Unable to load your Designer workspace."));
         setLoading(false);
       }
     };
@@ -142,11 +155,13 @@ const ModelerWorkspace = () => {
       setContents([]);
       setLandmarks([]);
       setPois([]);
+      setFloorPlan(null);
       setSelectedLandmarkId("");
       return undefined;
     }
 
     setSelectedLandmarkId("");
+    setFloorPlan(null);
     setError("");
 
     const stopContents = onSnapshot(
@@ -161,7 +176,7 @@ const ModelerWorkspace = () => {
         );
       },
       (snapshotError) => {
-        console.error("Unable to load 3D Modeler content:", snapshotError);
+        console.error("Unable to load Designer content:", snapshotError);
         setError(getFirebaseErrorMessage(snapshotError, "Unable to load content for this institution."));
       },
     );
@@ -176,7 +191,7 @@ const ModelerWorkspace = () => {
         );
       },
       (snapshotError) => {
-        console.error("Unable to load 3D Modeler landmarks:", snapshotError);
+        console.error("Unable to load Designer landmarks:", snapshotError);
         setError(getFirebaseErrorMessage(snapshotError, "Unable to load landmarks."));
       },
     );
@@ -185,7 +200,7 @@ const ModelerWorkspace = () => {
       query(collection(db, "pois"), where("institutionId", "==", institutionId)),
       (snapshot) => setPois(snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))),
       (snapshotError) => {
-        console.error("Unable to load 3D Modeler POIs:", snapshotError);
+        console.error("Unable to load Designer POIs:", snapshotError);
         setError(getFirebaseErrorMessage(snapshotError, "Unable to load POIs."));
       },
     );
@@ -196,6 +211,53 @@ const ModelerWorkspace = () => {
       stopPois();
     };
   }, [institutionId]);
+
+  useEffect(() => {
+    if (!institutionId || !selectedLandmarkId) {
+      setFloorPlan(null);
+      return undefined;
+    }
+
+    let disposed = false;
+    const stopFloorPlan = onSnapshot(
+      doc(db, "landmarkFloorPlans", selectedLandmarkId),
+      async (snapshot) => {
+        const data = snapshot.data();
+        if (
+          snapshot.exists() &&
+          data?.institutionId === institutionId &&
+          data?.landmarkId === selectedLandmarkId
+        ) {
+          setFloorPlan({ id: snapshot.id, ...data });
+          return;
+        }
+
+        try {
+          const legacySnapshot = await getDoc(doc(db, "floorPlans", institutionId));
+          if (disposed) return;
+          const legacyData = legacySnapshot.data();
+          setFloorPlan(
+            legacySnapshot.exists() && legacyData?.institutionId === institutionId
+              ? { id: legacySnapshot.id, ...legacyData, isLegacy: true }
+              : null,
+          );
+        } catch (snapshotError) {
+          if (disposed) return;
+          console.error("Unable to load shared floor-plan references for Designer:", snapshotError);
+          setError(getFirebaseErrorMessage(snapshotError, "Unable to load shared site files."));
+        }
+      },
+      (snapshotError) => {
+        console.error("Unable to load shared floor-plan references for Designer:", snapshotError);
+        setError(getFirebaseErrorMessage(snapshotError, "Unable to load shared site files."));
+      },
+    );
+
+    return () => {
+      disposed = true;
+      stopFloorPlan();
+    };
+  }, [institutionId, selectedLandmarkId]);
 
   const activeInstitutionName =
     assignedInstitutions.find((inst) => inst.id === institutionId)?.name || "Assigned institution";
@@ -222,6 +284,34 @@ const ModelerWorkspace = () => {
         normalizeContentType(item.type) === MODEL_CONTENT_TYPE,
     ) || Boolean(selectedLandmark?.vrDraftContentId || selectedLandmark?.vrPublishedContentId);
   const hasAR = hasReadyARForLandmark(selectedLandmark, pois, contents);
+  const referenceAssets = [
+    ...(getSafeAssetUrl(floorPlan?.url)
+      ? [{
+          id: `floor-plan-${floorPlan.id}`,
+          label: floorPlan.isLegacy ? "Institution legacy floor plan" : "Landmark floor plan",
+          name: floorPlan.name,
+          url: floorPlan.url,
+        }]
+      : []),
+    ...(selectedLandmark?.institutionId === institutionId && getSafeAssetUrl(selectedLandmark.imageUrl)
+      ? [{
+          id: `landmark-image-${selectedLandmark.id}`,
+          label: `${selectedLandmark.landmarkName || selectedLandmark.institutionName || "Landmark"} photo`,
+          name: selectedLandmark.imageFileName,
+          url: selectedLandmark.imageUrl,
+        }]
+      : []),
+    ...pois
+      .filter((poi) => poi.institutionId === institutionId && poi.landmarkId === selectedLandmark?.id)
+      .flatMap((poi) => [
+        ...(getSafeAssetUrl(poi.imageUrl)
+          ? [{ id: `poi-image-${poi.id}`, label: `${poi.name || "POI"} photo`, name: poi.imageFileName, url: poi.imageUrl }]
+          : []),
+        ...(getSafeAssetUrl(poi.markerImageUrl)
+          ? [{ id: `poi-marker-${poi.id}`, label: `${poi.name || "POI"} plaque marker`, name: poi.markerFileName, url: poi.markerImageUrl }]
+          : []),
+      ]),
+  ];
   const poiOptions = useMemo(
     () => createPoiCatalog(institutionId, selectedLandmark, pois, contents, { includeDrafts: true })?.pois || [],
     [institutionId, selectedLandmark, pois, contents],
@@ -403,7 +493,7 @@ const ModelerWorkspace = () => {
       if (!auditWarning) setNotice("Model uploaded and sent to the Curator for verification.");
       resetModel();
     } catch (uploadError) {
-      console.error("Unable to upload 3D Modeler VR model:", uploadError);
+      console.error("Unable to upload Designer VR model:", uploadError);
       setFormError(getFirebaseErrorMessage(uploadError, uploadError.message || "Unable to upload the VR model."));
     } finally {
       setSaving(false);
@@ -418,7 +508,7 @@ const ModelerWorkspace = () => {
       !hasReadyARForLandmark(targetLandmark, pois, contents) ||
       !isContentReady(item)
     ) {
-      setError("Complete AR content and model details are required before 3D Modeler approval.");
+      setError("Complete AR content and model details are required before Designer approval.");
       return;
     }
     setApprovingModelId(item.id);
@@ -445,26 +535,26 @@ const ModelerWorkspace = () => {
           metadata: { institutionId, title: item.title },
           throwOnFailure: true,
         });
-        setNotice("3D Modeler review recorded. The model is ready for Curator verification.");
+        setNotice("Designer review recorded. The model is ready for Curator verification.");
       } catch (auditError) {
-        console.error("3D Modeler approval was saved, but its audit record could not be written:", auditError);
-        setNotice("3D Modeler review was saved, but its activity record could not be written.");
+        console.error("Designer approval was saved, but its audit record could not be written:", auditError);
+        setNotice("Designer review was saved, but its activity record could not be written.");
       }
     } catch (approvalError) {
-      console.error("Unable to record 3D Modeler model approval:", approvalError);
+      console.error("Unable to record Designer model approval:", approvalError);
       setError(getFirebaseErrorMessage(approvalError, "Unable to approve this model."));
     } finally {
       setApprovingModelId("");
     }
   };
 
-  if (loading) return <div style={{ padding: 24, color: "#ddd" }}>Loading model workspace...</div>;
+  if (loading) return <div style={{ padding: 24, color: "#ddd" }}>Loading Design Workspace...</div>;
 
   return (
     <div style={{ maxWidth: 1200, margin: "0 auto", padding: "24px 20px", color: "#ddd" }}>
       <PageHeader
-        eyebrow="3D Modeler"
-        title="Model Workspace"
+        eyebrow="Designer"
+        title="Design Workspace"
         description={`Active institution: ${activeInstitutionName}. Switch institutions to review AR drafts, upload VR models, and coordinate with Curators.`}
       />
 
@@ -502,11 +592,11 @@ const ModelerWorkspace = () => {
         <h2 id="modeler-guide-title" style={{ marginTop: 0, color: "#f3d16f" }}>From Blender to a VR tour</h2>
         <ol style={{ marginBottom: 0, paddingInlineStart: 22, lineHeight: 1.6 }}>
           <li>
-            The <strong>model creator</strong> exports a textured <strong>glTF Binary (.glb)</strong> from Blender
-            with the default settings, checks the preview, and hands off the file and landmark name.
+            The <strong>Designer</strong> exports a textured <strong>glTF Binary (.glb)</strong> from Blender
+            with the default settings, checks the preview, and selects the matching landmark.
           </li>
           <li>
-            The <strong>ScenARy team</strong> selects the institution and landmark, uploads the GLB, and checks the preview.
+            The Designer selects the institution and landmark, uploads the GLB, and checks the preview.
             To link a point of interest (POI), choose it, select <strong>Add VR stop</strong>, and click where visitors
             should approach it. Use <strong>Place spawn</strong> to choose where visitors start.
           </li>
@@ -515,6 +605,28 @@ const ModelerWorkspace = () => {
             to a stop to check that its linked POI content opens.
           </li>
         </ol>
+      </section>
+
+      <section aria-labelledby="designer-reference-files-title" style={{ marginTop: 20, padding: 20, borderRadius: 14, background: "#151515", border: "1px solid #34312a" }}>
+        <h2 id="designer-reference-files-title" style={{ marginTop: 0, color: "#f3d16f" }}>Shared site files</h2>
+        <p style={{ color: "#aaa", fontSize: 14 }}>
+          Reference files already uploaded by the Curator are available for the active institution and selected landmark.
+        </p>
+        {!selectedLandmark ? (
+          <p style={{ color: "#888" }}>Select a landmark to view its reference files.</p>
+        ) : referenceAssets.length === 0 ? (
+          <p style={{ color: "#888" }}>No floor plan or site photos have been shared yet.</p>
+        ) : (
+          <ul style={{ display: "grid", gap: 8, paddingLeft: 20 }}>
+            {referenceAssets.map((asset) => (
+              <li key={asset.id}>
+                <a href={getSafeAssetUrl(asset.url)} target="_blank" rel="noopener noreferrer">
+                  {asset.label}{asset.name ? ` — ${asset.name}` : ""}
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 400px), 1fr))", gap: 20, marginTop: 20 }}>
@@ -779,7 +891,7 @@ const ModelerWorkspace = () => {
                 <div>
                   <strong style={{ color: "#eee" }}>{item.title || "Untitled VR model"}</strong>
                   <div style={{ color: "#999", fontSize: 12 }}>
-                    {item.status || "Draft"} · {item.developerApproved ? "3D Modeler approved" : "3D Modeler review required"}
+                    {item.status || "Draft"} · {item.developerApproved ? "Designer approved" : "Designer review required"}
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: 8 }}>

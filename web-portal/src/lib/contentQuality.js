@@ -91,11 +91,11 @@ export const evaluatePoiReadiness = (contentIds = [], contents = [], isAvailable
   const missingTypes = ["Information", "Quiz", "Fun Fact"].filter((type) => !types.has(type));
   const reasons = [];
   if (missingTypes.length > 0) {
-    reasons.push(`missing POI-area content: ${missingTypes.join(", ")}`);
+    reasons.push(`missing visitor-stop information: ${missingTypes.join(", ")}`);
   }
   if (notReadyItems.length > 0) {
     reasons.push(
-      `content needing attention: ${notReadyItems.map((i) => i.title || i.type).join(", ")}`,
+      `finish these items: ${notReadyItems.map((i) => i.title || i.type).join(", ")}`,
     );
   }
 
@@ -131,14 +131,40 @@ export function evaluateLandmarkReadiness(landmark, {
   const hasLandmarkQuiz = types.has("Quiz");
   const hasLandmarkFunFact = types.has("Fun Fact");
   const hasLandmarkVR = types.has(MODEL_CONTENT_TYPE);
-  const hasCompletePoi = Boolean(landmark) && pois.some((poi) =>
-    poi.landmarkId === landmark.id && isPoiPublished(poi) && evaluatePoiReadiness(poi.contentIds, contents).canPublish,
-  );
+  const hasCompletePoi = Boolean(landmark) && pois.some((poi) => {
+    if (
+      poi.institutionId !== landmark.institutionId ||
+      poi.landmarkId !== landmark.id ||
+      !isPoiPublished(poi) ||
+      !(typeof poi.imageUrl === "string" && poi.imageUrl.trim()) ||
+      !(typeof poi.markerImageUrl === "string" && poi.markerImageUrl.trim()) ||
+      !Number.isFinite(Number(poi.markerWidthMeters)) ||
+      Number(poi.markerWidthMeters) <= 0
+    ) {
+      return false;
+    }
+
+    const assignedPoiContent = (Array.isArray(poi.contentIds) ? poi.contentIds : [])
+      .map((id) => contents.find((item) => item.id === id))
+      .filter((item) =>
+        item &&
+        item.institutionId === landmark.institutionId &&
+        getContentScope(item) === "POI",
+      );
+    const publishedTypes = new Set(
+      assignedPoiContent
+        .filter((item) => item.status === "Published" && isContentReady(item))
+        .map((item) => normalizeContentType(item.type)),
+    );
+    return ["Information", "Quiz", "Fun Fact"].every((type) => publishedTypes.has(type));
+  });
   const missingTypes = ["Information", "Quiz", "Fun Fact", MODEL_CONTENT_TYPE].filter((type) => !types.has(type));
   const missing = [];
-  if (!hasInfo) missing.push("landmark name, description, and coordinates");
-  if (missingTypes.length) missing.push(`Landmark area missing: ${missingTypes.join(", ")}`);
-  if (!hasCompletePoi) missing.push("POI area needs at least one published POI with Information, Quiz, and Fun Fact");
+  if (!hasInfo) missing.push("site name, description, and map location");
+  if (missingTypes.length) {
+    missing.push(`whole-site content missing: ${missingTypes.map((type) => type === MODEL_CONTENT_TYPE ? "3D experience" : type).join(", ")}`);
+  }
+  if (!hasCompletePoi) missing.push("at least one published visitor stop with Information, Quiz, and Fun Fact");
 
   return {
     canPublish: missing.length === 0, hasInfo, hasLandmarkInformation, hasLandmarkQuiz,
@@ -185,8 +211,8 @@ export const getInstitutionContentReadiness = (items = []) => {
   );
   const missing = [];
 
-  if (!hasInformation) missing.push("one Published Information item");
-  if (!hasModel) missing.push("one Published VR model");
+  if (!hasInformation) missing.push("one published Information item");
+  if (!hasModel) missing.push("one published 3D experience");
 
   return { isReady: missing.length === 0, missing };
 };

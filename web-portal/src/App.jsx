@@ -17,6 +17,7 @@ import PrivacyPolicy, { TermsAndConditions } from "./pages/PrivacyPolicy";
 /* Auth */
 import Login from "./pages/auth/Login";
 import PasswordChange from "./pages/auth/PasswordChange";
+import EmailAction from "./pages/auth/EmailAction";
 
 /* Admin Pages */
 import AdminDashboard from "./pages/admin/AdminHome";
@@ -74,6 +75,7 @@ function AppRoutes() {
       <Route path="/" element={<Landing />} />
       <Route path="/login" element={<Login />} />
       <Route path="/change-password" element={<PasswordChange />} />
+      <Route path="/auth/action" element={<EmailAction />} />
       <Route path="/collab" element={<CollabPage />} />
       <Route path="/terms-and-conditions" element={<TermsAndConditions />} />
       <Route path="/privacy-policy" element={<PrivacyPolicy />} />

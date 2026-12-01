@@ -1,6 +1,6 @@
 // src/pages/Login.tsx
 import React, { useState, FormEvent } from "react";
-import { useSearchParams, useNavigate, Link } from "react-router-dom";
+import { useSearchParams, useNavigate, useLocation, Link } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import styles from "./Login.module.css";
 
@@ -8,6 +8,7 @@ const Login: React.FC = () => {
   const { login } = useAuth();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
 
   // Determine portal type from URL query
   const requestedType = (searchParams.get("type") || "institution").toLowerCase();
@@ -18,7 +19,7 @@ const Login: React.FC = () => {
   const isAdmin = loginType === "admin";
   const portalLabel = isAdmin
     ? "Admin"
-    : loginType === "3d-modeler" ? "3D Modeler" : "Curator";
+    : loginType === "3d-modeler" ? "Designer" : "Curator";
 
   const [email, setEmail] = useState<string>("");
   const [password, setPassword] = useState<string>("");
@@ -109,6 +110,12 @@ const Login: React.FC = () => {
             </div>
           )}
 
+          {location.state?.notice && (
+            <div role="status" style={{ color: "#86efac", marginBottom: "1rem" }}>
+              {location.state.notice}
+            </div>
+          )}
+
           <form onSubmit={handleSubmit}>
             <div className={styles.formGroup}>
               <label>Email</label>
@@ -165,7 +172,7 @@ const Login: React.FC = () => {
                 "Restricted area for ScenARy administrators only."
               ) : loginType === "3d-modeler" ? (
                 <>
-                  Sign in to your assigned model workspace.{" "}
+                  Sign in to your assigned Designer workspace.{" "}
                   <Link
                     to="/collab"
                     style={{

@@ -1,13 +1,126 @@
 import React, { useEffect, useState } from "react";
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import styles from "./Layout.module.css";
 import { doc, getDoc } from "firebase/firestore";
 import { db } from "../../lib/firebase";
+import { useActiveLandmark } from "../../context/ActiveLandmarkContext";
+import { useCuratorSetup } from "../../context/CuratorSetupContext";
 
 interface SidebarProps {
   role?: "admin" | "superadmin" | "institution" | "3d-modeler";
 }
+
+const ActiveLandmarkPicker: React.FC = () => {
+  const {
+    activeLandmarkId,
+    error,
+    landmarks,
+    loading,
+    setActiveLandmarkId,
+  } = useActiveLandmark();
+  const { blocked, error: setupError, locked, loading: setupLoading } = useCuratorSetup();
+  const activeLandmark = landmarks.find((landmark) => landmark.id === activeLandmarkId);
+
+  return (
+    <div style={{ padding: "0.75rem 1rem 1rem" }}>
+      <label
+        htmlFor="active-landmark-picker"
+        style={{
+          display: "block",
+          marginBottom: "0.4rem",
+          color: "var(--color-text-muted)",
+          fontSize: "0.75rem",
+          fontWeight: 700,
+          textTransform: "uppercase",
+        }}
+      >
+        Active site
+      </label>
+      {landmarks.length > 1 ? (
+        <select
+          id="active-landmark-picker"
+          value={activeLandmarkId}
+          disabled={loading || setupLoading || blocked || Boolean(error || setupError) || locked}
+          onChange={(event) => setActiveLandmarkId(event.target.value)}
+          style={{
+            width: "100%",
+            padding: "0.6rem",
+            borderRadius: 8,
+            color: "var(--color-text)",
+            background: "var(--color-surface)",
+            border: "1px solid var(--color-border)",
+          }}
+        >
+          {landmarks.map((landmark) => (
+            <option key={landmark.id} value={landmark.id}>
+              {landmark.landmarkName || landmark.institutionName || landmark.id}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <div style={{ color: "var(--color-text)", fontWeight: 600 }}>
+          {activeLandmark?.landmarkName || activeLandmark?.institutionName || "Loading…"}
+        </div>
+      )}
+      {error && <small role="alert" style={{ color: "#f87171" }}>{error}</small>}
+    </div>
+  );
+};
+
+const InstitutionSidebarNavigation: React.FC<{ links: Array<{ path: string; icon: string; label: string }> }> = ({ links }) => {
+  const location = useLocation();
+  const {
+    blocked,
+    error,
+    loading,
+    locked,
+    lockedLandmarkProgress,
+  } = useCuratorSetup();
+  const currentStep = lockedLandmarkProgress?.steps?.[lockedLandmarkProgress.stepIndex];
+  const canOpenPoiContent =
+    lockedLandmarkProgress?.steps?.[lockedLandmarkProgress.stepIndex]?.key === "poi";
+  const navigationLocked = loading || Boolean(error) || blocked || locked;
+
+  return (
+    <>
+      {links.map((link) => {
+        const isCurrentStep = link.path === currentStep?.path;
+        const isPoiContentSupport = link.path === "/institution/content" && canOpenPoiContent;
+        if (navigationLocked && !isCurrentStep && !isPoiContentSupport) {
+          return (
+            <span
+              key={link.path}
+              className={styles.navItem}
+              aria-disabled="true"
+              title="Complete the current required setup step to continue."
+            >
+              <i className={`fa-solid ${link.icon}`}></i>
+              <span>{link.label}</span>
+            </span>
+          );
+        }
+
+        const isActive = location.pathname === link.path;
+        return (
+          <NavLink
+            key={link.path}
+            to={link.path}
+            className={`${styles.navItem} ${isActive ? styles.navItemActive : ""}`}
+          >
+            <i className={`fa-solid ${link.icon}`}></i>
+            <span>{link.label}</span>
+          </NavLink>
+        );
+      })}
+      {navigationLocked && (
+        <p style={{ padding: "0 1rem", color: "var(--color-text-muted)", fontSize: "0.8rem" }}>
+          Need help? Contact your administrator. Logout is always available above.
+        </p>
+      )}
+    </>
+  );
+};
 
 const Sidebar: React.FC<SidebarProps> = ({ role: initialRole }) => {
   const { currentUser, logout } = useAuth();
@@ -65,11 +178,11 @@ const Sidebar: React.FC<SidebarProps> = ({ role: initialRole }) => {
     {
       path: "/institution/content",
       icon: "fa-folder-open",
-      label: "Content Management",
+      label: "Visitor Information",
     },
-    { path: "/institution/landmarks", icon: "fa-landmark", label: "Landmarks" },
-    { path: "/institution/pois", icon: "fa-location-dot", label: "POIs" },
-    { path: "/institution/floor-plan", icon: "fa-map", label: "Floor Plan" },
+    { path: "/institution/landmarks", icon: "fa-landmark", label: "Site Details" },
+    { path: "/institution/pois", icon: "fa-location-dot", label: "Visitor Stops" },
+    { path: "/institution/floor-plan", icon: "fa-map", label: "Site Map" },
     {
       path: "/institution/analytics",
       icon: "fa-chart-bar",
@@ -79,7 +192,7 @@ const Sidebar: React.FC<SidebarProps> = ({ role: initialRole }) => {
   ];
 
   const modelerLinks = [
-    { path: "/3d-modeler", icon: "fa-cube", label: "Model Workspace" },
+    { path: "/3d-modeler", icon: "fa-cube", label: "Design Workspace" },
   ];
   const links = role === "3d-modeler"
     ? modelerLinks
@@ -101,17 +214,19 @@ const Sidebar: React.FC<SidebarProps> = ({ role: initialRole }) => {
               : role === "admin"
                 ? "Admin"
                 : role === "3d-modeler"
-                  ? "3D Modeler"
+                  ? "Designer"
                   : "Curator"}
           </span>
         </div>
-        <button className={styles.btnLogout} title="Logout" onClick={logout}>
+        <button className={styles.btnLogout} title="Logout" onClick={() => logout()}>
           <i className="fa-solid fa-sign-out-alt"></i>
         </button>
       </div>
 
+      {role === "institution" && <ActiveLandmarkPicker />}
+
       <nav className={styles.sidebarNav}>
-        {links.map((link) => (
+        {role === "institution" ? <InstitutionSidebarNavigation links={institutionLinks} /> : links.map((link) => (
           <NavLink
             key={link.path}
             to={link.path}

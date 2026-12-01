@@ -5,19 +5,38 @@ import Header from './Header';
 import AdminActivityFeed from './AdminActivityFeed';
 import PropTypes from 'prop-types';
 import styles from './Layout.module.css';
+import { ActiveLandmarkProvider } from '../../context/ActiveLandmarkContext';
+import { CuratorSetupProvider } from '../../context/CuratorSetupContext';
+import CuratorSetupGate from './CuratorSetupGate';
 
-const Layout = ({ role }) => {
-
+const LayoutContent = ({ role }) => {
     return (
         <div className={styles.dashboardContainer}>
             <Sidebar role={role} />
             <main className={styles.mainContent}>
                 <Header />
                 {role === 'admin' && <AdminActivityFeed />}
-                <Outlet />
+                {role === 'institution' ? (
+                    <CuratorSetupGate><Outlet /></CuratorSetupGate>
+                ) : <Outlet />}
             </main>
         </div>
     );
+};
+
+const Layout = ({ role }) => {
+    if (role !== 'institution') return <LayoutContent role={role} />;
+    return (
+        <ActiveLandmarkProvider>
+            <CuratorSetupProvider>
+                <LayoutContent role={role} />
+            </CuratorSetupProvider>
+        </ActiveLandmarkProvider>
+    );
+};
+
+LayoutContent.propTypes = {
+    role: PropTypes.oneOf(['admin', 'institution', '3d-modeler']).isRequired,
 };
 
 Layout.propTypes = {

@@ -44,7 +44,7 @@ interface AuthContextType {
     currentPassword: string,
     newPassword: string,
   ) => Promise<{ warning?: string }>;
-  logout: () => Promise<void>;
+  logout: (options?: { notice?: string }) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -244,7 +244,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
   };
 
-  const logout = async (): Promise<void> => {
+  const logout = async (options?: { notice?: string }): Promise<void> => {
     const userId = currentUser?.uid;
     const role = currentRole;
     let auditFailed = false;
@@ -285,6 +285,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         : role === "institution"
           ? "/login?type=institution"
           : "/login?type=admin",
+      options?.notice ? { state: { notice: options.notice } } : undefined,
     );
 
     if (auditFailed) {

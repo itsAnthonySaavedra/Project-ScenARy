@@ -7,7 +7,10 @@ import { getFirebaseErrorMessage } from "../lib/firebaseErrorMessage";
 
 const PublicFloorPlan = () => {
   const { institutionId } = useParams();
-  const [floorPlan, setFloorPlan] = useState(null);
+  const [legacyFloorPlan, setLegacyFloorPlan] = useState(null);
+  const [landmarkFloorPlans, setLandmarkFloorPlans] = useState([]);
+  const [landmarks, setLandmarks] = useState([]);
+  const [selectedLandmarkId, setSelectedLandmarkId] = useState("");
   const [pois, setPois] = useState([]);
   const [content, setContent] = useState([]);
   const [selectedPoiId, setSelectedPoiId] = useState("");
@@ -31,12 +34,29 @@ const PublicFloorPlan = () => {
           setLoading(false);
           return;
         }
-        const [floorPlanSnapshot, poiSnapshot, contentSnapshot] = await Promise.all([
+        const [floorPlanSnapshot, landmarkFloorPlanSnapshot, landmarkSnapshot, poiSnapshot, contentSnapshot] = await Promise.all([
           getDoc(doc(db, "floorPlans", institutionId)),
+          getDocs(query(collection(db, "landmarkFloorPlans"), where("institutionId", "==", institutionId))),
+          getDocs(query(collection(db, "landmarks"), where("institutionId", "==", institutionId))),
           getDocs(query(collection(db, "pois"), where("institutionId", "==", institutionId))),
           getDocs(query(collection(db, "content"), where("institutionId", "==", institutionId))),
         ]);
-        setFloorPlan(floorPlanSnapshot.exists() ? floorPlanSnapshot.data() : null);
+        const nextLandmarks = landmarkSnapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+        const nextFloorPlans = landmarkFloorPlanSnapshot.docs
+          .map((item) => ({ id: item.id, ...item.data() }))
+          .filter((item) =>
+            item.institutionId === institutionId &&
+            item.landmarkId === item.id &&
+            nextLandmarks.some((landmark) => landmark.id === item.landmarkId),
+          );
+        setLegacyFloorPlan(floorPlanSnapshot.exists() ? floorPlanSnapshot.data() : null);
+        setLandmarkFloorPlans(nextFloorPlans);
+        setLandmarks(nextLandmarks);
+        setSelectedLandmarkId((current) =>
+          nextLandmarks.some((landmark) => landmark.id === current)
+            ? current
+            : nextLandmarks[0]?.id || "",
+        );
         setPois(poiSnapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
         setContent(contentSnapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
       } catch (loadError) {
@@ -51,6 +71,23 @@ const PublicFloorPlan = () => {
     loadMap();
   }, [institutionId, loadAttempt]);
 
+  const selectedLandmark = landmarks.find((landmark) => landmark.id === selectedLandmarkId);
+  const specificFloorPlan = landmarkFloorPlans.find(
+    (item) => item.landmarkId === selectedLandmarkId,
+  );
+  const floorPlan = specificFloorPlan || legacyFloorPlan;
+  const floorPlanIsLegacy = !specificFloorPlan;
+  const visiblePois = selectedLandmarkId
+    ? pois.filter((poi) => poi.landmarkId === selectedLandmarkId)
+    : pois;
+  const placedPois = visiblePois.filter((poi) =>
+    poi.floorPlanPosition &&
+    (floorPlanIsLegacy
+      ? !poi.floorPlanLandmarkId
+      : poi.floorPlanLandmarkId === selectedLandmarkId),
+  );
+  useEffect(() => setSelectedPoiId(""), [selectedLandmarkId]);
+
   if (loading) return <main style={styles.page}><p>Loading floor plan...</p></main>;
   if (error) {
     return (
@@ -62,9 +99,39 @@ const PublicFloorPlan = () => {
       </main>
     );
   }
-  if (!floorPlan) return <main style={styles.page}><p>No floor plan has been published yet.</p></main>;
+  if (!floorPlan) {
+    return (
+      <main style={styles.page}>
+        <header style={styles.header}>
+          <div>
+            <p style={styles.eyebrow}>{selectedLandmark?.landmarkName || "ScenARy institution map"}</p>
+            <h1>Floor plan unavailable</h1>
+            {landmarks.length > 1 && (
+              <label style={{ display: "block", marginTop: 10 }}>
+                Landmark
+                <select
+                  value={selectedLandmarkId}
+                  onChange={(event) => setSelectedLandmarkId(event.target.value)}
+                  style={{ display: "block", marginTop: 4, padding: 8 }}
+                >
+                  {landmarks.map((landmark) => (
+                    <option key={landmark.id} value={landmark.id}>
+                      {landmark.landmarkName || landmark.institutionName || landmark.id}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+        </header>
+        <p style={{ maxWidth: 1180, margin: "0 auto", color: "#a7b0c0" }}>
+          No floor plan has been published for this landmark yet.
+        </p>
+      </main>
+    );
+  }
 
-  const selectedPoi = pois.find((poi) => poi.id === selectedPoiId);
+  const selectedPoi = visiblePois.find((poi) => poi.id === selectedPoiId);
   const selectedContent = (selectedPoi?.contentIds || [])
     .map((contentId) => content.find((item) => item.id === contentId))
     .filter(Boolean);
@@ -73,8 +140,24 @@ const PublicFloorPlan = () => {
     <main style={styles.page}>
       <header style={styles.header}>
         <div>
-          <p style={styles.eyebrow}>ScenARy institution map</p>
+          <p style={styles.eyebrow}>{selectedLandmark?.landmarkName || "ScenARy institution map"}</p>
           <h1>{floorPlan.name || "Floor plan"}</h1>
+          {landmarks.length > 1 && (
+            <label style={{ display: "block", marginTop: 10 }}>
+              Landmark
+              <select
+                value={selectedLandmarkId}
+                onChange={(event) => setSelectedLandmarkId(event.target.value)}
+                style={{ display: "block", marginTop: 4, padding: 8 }}
+              >
+                {landmarks.map((landmark) => (
+                  <option key={landmark.id} value={landmark.id}>
+                    {landmark.landmarkName || landmark.institutionName || landmark.id}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <p style={styles.helper}>Tap a pin to explore this location.</p>
         </div>
         {selectedPoi && <button type="button" onClick={() => setSelectedPoiId("")} style={styles.closeButton}>Close details</button>}
@@ -86,7 +169,7 @@ const PublicFloorPlan = () => {
         ) : (
           <div style={styles.imageBoard}>
             <img src={floorPlan.url} alt={floorPlan.name || "Institution floor plan"} style={styles.image} />
-            {pois.filter((poi) => poi.floorPlanPosition).map((poi) => (
+            {placedPois.map((poi) => (
               <button
                 key={poi.id}
                 type="button"

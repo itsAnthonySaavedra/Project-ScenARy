@@ -42,6 +42,15 @@
     margin-right: auto;
 }
 
+.heroActions {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem;
+    margin-bottom: 2rem;
+}
+
 /* Nav */
 .mainNav {
     position: absolute;

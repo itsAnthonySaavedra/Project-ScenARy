@@ -8,7 +8,6 @@ import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import commonStyles from "../../components/common/Common.module.css";
 import PageHeader from "../../components/common/PageHeader";
-import SetupFlowBanner from "../../components/common/SetupFlowBanner";
 import LandmarkDiscussion from "../../components/common/LandmarkDiscussion";
 import { getContentScope } from "../../lib/contentScope";
 import { getContentAssignmentLimitError } from "../../lib/contentTypes";
@@ -16,6 +15,7 @@ import { evaluateLandmarkReadiness, evaluatePoiReadiness, hasValidCoords, isPoiP
 import { writeAuditLog } from "../../lib/auditLog";
 import { syncGeneratedInstitutionTour } from "../../lib/generatedTours";
 import { getFirebaseErrorMessage } from "../../lib/firebaseErrorMessage";
+import { useActiveLandmark } from "../../context/ActiveLandmarkContext";
 
 const landmarkPinIcon = L.divIcon({
   className: "",
@@ -57,6 +57,7 @@ const PinPlacementEvents = ({ enabled, onPickCoords }) => {
 };
 
 const LandmarkManagement = () => {
+  const { activeLandmarkId, setActiveLandmarkId } = useActiveLandmark();
   const [institutionId, setInstitutionId] = useState(null);
   const [landmarks, setLandmarks] = useState([]);
   const [pois, setPois] = useState([]);
@@ -163,6 +164,7 @@ const LandmarkManagement = () => {
     (landmark) => {
       if (!landmark) return;
       setSelectedLandmarkId(landmark.id);
+      setActiveLandmarkId(landmark.id);
       setFormStatus(landmark.status === "Published" ? "Published" : "Unpublished");
       setDraftCoords(
         hasValidCoords(landmark)
@@ -186,11 +188,19 @@ const LandmarkManagement = () => {
         ),
       );
     },
-    [availableContent],
+    [availableContent, setActiveLandmarkId],
   );
 
+  useEffect(() => {
+    if (!activeLandmarkId || selectedLandmarkId === activeLandmarkId) return;
+    const activeLandmark = landmarks.find((item) => item.id === activeLandmarkId);
+    if (activeLandmark) selectLandmark(activeLandmark);
+  }, [activeLandmarkId, landmarks, selectLandmark, selectedLandmarkId]);
+
   const selectedLandmark = landmarks.find((item) => item.id === selectedLandmarkId);
-  const targetLandmark = selectedLandmark || landmarks[0];
+  const targetLandmark =
+    selectedLandmark || landmarks.find((item) => item.id === activeLandmarkId) || null;
+  const visibleLandmarks = landmarks.filter((item) => item.id === activeLandmarkId);
 
   const savedReadiness = evaluateLandmarkReadiness(targetLandmark, { contents: allContent, pois });
   const readiness = evaluateLandmarkReadiness(targetLandmark, {
@@ -519,28 +529,14 @@ const LandmarkManagement = () => {
 
   const currentEffectiveStatus = targetLandmark?.status === "Published" ? "Published" : "Unpublished";
 
-  const hasPublishedPoi = pois.some(isPoiPublished);
-
   if (loading) return <div style={{ padding: 20, color: "#fff" }}>Loading landmarks...</div>;
 
   return (
     <div style={{ maxWidth: 1400, margin: "0 auto", padding: "28px 24px", color: "#ccc" }}>
       <PageHeader
         eyebrow="Experience design"
-        title="Landmarks"
-        description="Curate landmark details, imagery, Landmark/POI content readiness, publish status, and pin positions for your institution."
-      />
-      <SetupFlowBanner
-        hasLandmarkPinAndInfo={landmarks.some(
-          (l) => hasValidCoords(l) && (l.landmarkName || l.institutionName) && (l.info?.description || l.description),
-        )}
-        hasContentItems={allContent.length > 0}
-        hasLinkedLandmarkContent={landmarks.some((l) => Array.isArray(l.contentIds) && l.contentIds.length > 0)}
-        hasPoiWithImageAndContent={pois.some(
-          (p) => Boolean(p.imageUrl || p.markerImageUrl) && Array.isArray(p.contentIds) && p.contentIds.length > 0,
-        )}
-        hasFloorPlanOrPlacedPois={pois.some((p) => Boolean(p.floorPlanPosition)) || hasPublishedPoi}
-        hasPublishedPoi={hasPublishedPoi}
+        title="Site Details"
+        description="Review your site’s name, visitor overview, map location, and publishing status."
       />
       {pageError && (
         <div role="alert" style={{ color: "#fbbf24", marginBottom: 16 }}>
@@ -579,7 +575,7 @@ const LandmarkManagement = () => {
           <div style={{ display: "flex", flexDirection: "column", gap: 6, maxWidth: 820 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               <span style={{ fontSize: 12, textTransform: "uppercase", letterSpacing: "0.06em", color: "#a8a29e" }}>
-                Landmark Publish Status
+                Site visibility
               </span>
               <span
                 style={{
@@ -592,7 +588,7 @@ const LandmarkManagement = () => {
                   border: `1px solid ${currentEffectiveStatus === "Published" ? "#4ade80" : "#fbbf24"}`,
                 }}
               >
-                {currentEffectiveStatus === "Published" ? "PUBLISHED (LIVE)" : "UNPUBLISHED (HIDDEN)"}
+                {currentEffectiveStatus === "Published" ? "PUBLISHED" : "NOT PUBLISHED"}
               </span>
             </div>
 
@@ -602,28 +598,28 @@ const LandmarkManagement = () => {
 
             <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 13 }}>
               <span style={{ color: savedReadiness.hasInfo ? "#4ade80" : "#f87171" }}>
-                {savedReadiness.hasInfo ? "✓ Landmark Info & Pin" : "✕ Missing: Landmark Name, Description & Pin"}
+                {savedReadiness.hasInfo ? "✓ Site name, overview, and map location" : "✕ Site name, overview, or map location missing"}
               </span>
               <span style={{ color: savedReadiness.hasLandmarkInformation ? "#4ade80" : "#f87171" }}>
-                {savedReadiness.hasLandmarkInformation ? "✓ Landmark Information" : "✕ Landmark Area Missing: Information"}
+                {savedReadiness.hasLandmarkInformation ? "✓ Whole-site information" : "✕ Whole-site information missing"}
               </span>
               <span style={{ color: savedReadiness.hasLandmarkQuiz ? "#4ade80" : "#f87171" }}>
-                {savedReadiness.hasLandmarkQuiz ? "✓ Landmark Quiz" : "✕ Landmark Area Missing: Quiz"}
+                {savedReadiness.hasLandmarkQuiz ? "✓ Whole-site quiz" : "✕ Whole-site quiz missing"}
               </span>
               <span style={{ color: savedReadiness.hasLandmarkFunFact ? "#4ade80" : "#f87171" }}>
-                {savedReadiness.hasLandmarkFunFact ? "✓ Landmark Fun Fact" : "✕ Landmark Area Missing: Fun Fact"}
+                {savedReadiness.hasLandmarkFunFact ? "✓ Whole-site Fun Fact" : "✕ Whole-site Fun Fact missing"}
               </span>
               <span style={{ color: savedReadiness.hasLandmarkVR ? "#4ade80" : "#f87171" }}>
-                {savedReadiness.hasLandmarkVR ? "✓ Landmark VR Model" : "✕ Landmark Area Missing: VR Model"}
+                {savedReadiness.hasLandmarkVR ? "✓ Designer 3D experience" : "✕ Designer 3D experience missing"}
               </span>
               <span style={{ color: savedReadiness.hasCompletePoi ? "#4ade80" : "#f87171" }}>
-                {savedReadiness.hasCompletePoi ? "✓ POI Area (Published POI with Info, Quiz & Fun Fact)" : "✕ POI Area Missing: 1 Published POI with Info, Quiz & Fun Fact"}
+                {savedReadiness.hasCompletePoi ? "✓ Published visitor stop with its information" : "✕ Published visitor stop with its information missing"}
               </span>
             </div>
 
             {!savedReadiness.canPublish && (
               <small style={{ color: "#fbbf24", fontSize: 12.5 }}>
-                Publishing requires complete landmark info, Landmark-area Information + Quiz + Fun Fact + published VR model, and at least 1 published POI with POI-area Information + Quiz + Fun Fact. Missing:{" "}
+                Publishing this site requires its details, whole-site Information + Quiz + Fun Fact, an approved Designer 3D experience, and at least one complete visitor stop. Still needed:{" "}
                 {savedReadiness.missing.join("; ")}.
               </small>
             )}
@@ -638,9 +634,9 @@ const LandmarkManagement = () => {
               onChange={(e) => applyLandmarkPublishStatus(e.target.value)}
               style={{ minWidth: 210, fontWeight: 600 }}
             >
-              <option value="Unpublished">Unpublished (Hide)</option>
+              <option value="Unpublished">Keep as draft (not visible to visitors)</option>
               <option value="Published" disabled={!savedReadiness.canPublish}>
-                Published {savedReadiness.canPublish ? "" : "(Incomplete)"}
+                Publish for visitors {savedReadiness.canPublish ? "" : "(finish the setup first)"}
               </option>
             </select>
 
@@ -665,7 +661,7 @@ const LandmarkManagement = () => {
                     : `Missing: ${savedReadiness.missing.join("; ")}`
                 }
               >
-                {updatingStatus ? "Publishing..." : "Publish Landmark"}
+                {updatingStatus ? "Publishing..." : "Publish site"}
               </button>
             )}
           </div>
@@ -673,7 +669,7 @@ const LandmarkManagement = () => {
       )}
 
       <p style={{ color: "#999", margin: "0 0 20px", fontSize: 14 }}>
-        Admin-created map pins are associated with your institution. Select a landmark below to edit its details, assign content, manage publish status, or adjust its pin.
+        Select a site to review its details, add visitor information, manage visibility, or adjust its map location.
       </p>
 
       <div
@@ -696,8 +692,12 @@ const LandmarkManagement = () => {
             border: "1px solid #39352c",
           }}
         >
-          <h2 style={{ color: "#f3d16f", fontSize: 19, margin: 0 }}>Configure landmark</h2>
+          <h2 style={{ color: "#f3d16f", fontSize: 19, margin: 0 }}>Site details</h2>
+          <label htmlFor="active-landmark-select" style={{ color: "#fff" }}>
+            Switch active site
+          </label>
           <select
+            id="active-landmark-select"
             className={commonStyles.formControl}
             value={selectedLandmarkId}
             onChange={(e) => {
@@ -711,7 +711,7 @@ const LandmarkManagement = () => {
             }}
             required
           >
-            <option value="">Select admin map pin</option>
+            <option value="">Select a site</option>
             {landmarks.map((landmark) => (
               <option key={landmark.id} value={landmark.id}>
                 {landmark.landmarkName || landmark.institutionName} (
@@ -722,7 +722,7 @@ const LandmarkManagement = () => {
 
           <div>
             <label htmlFor="landmark-status-select" style={{ color: "#fff", display: "block", marginBottom: 6 }}>
-              Status
+              Visibility
             </label>
             <select
               id="landmark-status-select"
@@ -740,26 +740,26 @@ const LandmarkManagement = () => {
                 setFormStatus(next);
               }}
             >
-              <option value="Unpublished">Unpublished (Hidden)</option>
+              <option value="Unpublished">Keep as draft</option>
               <option value="Published" disabled={!readiness.canPublish}>
-                Published {!readiness.canPublish ? `(${readiness.missing.join("; ")})` : ""}
+                Publish for visitors {!readiness.canPublish ? `(${readiness.missing.join("; ")})` : ""}
               </option>
             </select>
             <small style={{ display: "block", color: "#888", marginTop: 4 }}>
-              Requires Landmark-area Information, Quiz, Fun Fact, and published VR model, plus at least 1 published POI with POI-area Information, Quiz, and Fun Fact.
+              Requires whole-site Information, Quiz, and Fun Fact; an approved Designer 3D experience; and at least one published visitor stop with its Information, Quiz, and Fun Fact.
             </small>
           </div>
 
           <input
             className={commonStyles.formControl}
-            placeholder="Landmark name"
+            placeholder="Site name"
             value={form.name}
             onChange={(e) => updateField("name", e.target.value)}
             required
           />
           <textarea
             className={commonStyles.formControl}
-            placeholder="Landmark information"
+            placeholder="Short overview for visitors"
             rows={3}
             value={form.description}
             onChange={(e) => updateField("description", e.target.value)}
@@ -838,33 +838,35 @@ const LandmarkManagement = () => {
                   : getContentAssignmentLimitError("Landmark", [...selectedContentIds, item.id], availableContent);
                 return (
                   <div key={item.id} style={{ padding: "4px 0" }}>
-                    <label style={{ display: "flex", gap: 8, color: "#ccc", cursor: "pointer" }}>
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        disabled={Boolean(limitError)}
-                        onChange={() => {
-                          const nextIds = selectedContentIds.includes(item.id)
-                            ? selectedContentIds.filter((id) => id !== item.id)
-                            : [...selectedContentIds, item.id];
-                          setSelectedContentIds(nextIds);
-                          const nextCheck = evaluateLandmarkReadiness(selectedLandmark, {
-                            contents: allContent,
-                            pois,
-                            overrideLandmarkContentIds: nextIds,
-                            overrideName: form.name,
-                            overrideDescription: form.description,
-                            overrideCoords: draftCoords,
-                          });
-                          if (!nextCheck.canPublish && formStatus === "Published") {
-                            setFormStatus("Unpublished");
-                          }
-                        }}
-                      />
-                      {item.title} ({item.type} · Landmark)
-                    </label>
+                    <button
+                      type="button"
+                      className={isSelected ? commonStyles.btnPrimary : commonStyles.btnOutline}
+                      aria-pressed={isSelected}
+                      disabled={Boolean(limitError)}
+                      onClick={() => {
+                        const nextIds = selectedContentIds.includes(item.id)
+                          ? selectedContentIds.filter((id) => id !== item.id)
+                          : [...selectedContentIds, item.id];
+                        setSelectedContentIds(nextIds);
+                        const nextCheck = evaluateLandmarkReadiness(selectedLandmark, {
+                          contents: allContent,
+                          pois,
+                          overrideLandmarkContentIds: nextIds,
+                          overrideName: form.name,
+                          overrideDescription: form.description,
+                          overrideCoords: draftCoords,
+                        });
+                        if (!nextCheck.canPublish && formStatus === "Published") {
+                          setFormStatus("Unpublished");
+                        }
+                      }}
+                      style={{ width: "100%", textAlign: "left", display: "flex", justifyContent: "space-between", gap: 10 }}
+                    >
+                      <span>{item.title} ({item.type} · Landmark)</span>
+                      <span>{isSelected ? "Assigned · Remove" : "Add"}</span>
+                    </button>
                     {limitError && (
-                      <small style={{ display: "block", color: "#fbbf24", marginLeft: 22 }}>{limitError}</small>
+                      <small style={{ display: "block", color: "#fbbf24", marginTop: 4 }}>{limitError}</small>
                     )}
                   </div>
                 );
@@ -974,18 +976,18 @@ const LandmarkManagement = () => {
           style={{ padding: 20, borderRadius: 14, border: "1px solid #39352c" }}
         >
           <h2 style={{ color: "#f3d16f", fontSize: 19, marginTop: 0, marginBottom: 6 }}>
-            Connected Summary
+            Site and visitor stop summary
           </h2>
           <p style={{ color: "#999", fontSize: 13, marginTop: 0, marginBottom: 16 }}>
-            See which POIs and Landmark-area content items are currently linked to{" "}
+            See which visitor stops and whole-site information are currently linked to{" "}
             <strong style={{ color: "#fff" }}>
-              {targetLandmark?.landmarkName || targetLandmark?.institutionName || "your landmark"}
+              {targetLandmark?.landmarkName || targetLandmark?.institutionName || "your site"}
             </strong>
             .
           </p>
 
           {!targetLandmark ? (
-            <p style={{ color: "#888", fontSize: 13 }}>No landmark available yet.</p>
+            <p style={{ color: "#888", fontSize: 13 }}>No site available yet.</p>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               <div
@@ -996,7 +998,7 @@ const LandmarkManagement = () => {
                 }}
               >
                 <div style={{ padding: 12, borderRadius: 10, background: "#141210", border: "1px solid #2e2a24" }}>
-                  <div style={{ fontSize: 11, color: "#a8a29e" }}>Connected POIs</div>
+                  <div style={{ fontSize: 11, color: "#a8a29e" }}>Visitor stops</div>
                   <div style={{ fontSize: 20, fontWeight: 700, color: "#f3d16f", marginTop: 4 }}>
                     {landmarkPois.length}
                   </div>
@@ -1017,11 +1019,11 @@ const LandmarkManagement = () => {
 
               <div style={{ padding: 14, borderRadius: 10, background: "#141210", border: "1px solid #2e2a24" }}>
                 <h3 style={{ color: "#fff", fontSize: 14, margin: "0 0 8px" }}>
-                  POIs under this landmark ({landmarkPois.length})
+                  Visitor stops at this site ({landmarkPois.length})
                 </h3>
                 {landmarkPois.length === 0 ? (
                   <p style={{ color: "#888", fontSize: 13, margin: 0 }}>
-                    No POIs linked to this landmark yet. Add at least 1 published POI with POI-area Information, Quiz, and Fun Fact in <strong>POI Management</strong>.
+                    No visitor stops yet. Add and publish a complete stop in <strong>Visitor Stops</strong>.
                   </p>
                 ) : (
                   <ul style={{ margin: 0, paddingLeft: 18, color: "#d6d3d1", fontSize: 13, lineHeight: 1.6 }}>
@@ -1034,7 +1036,7 @@ const LandmarkManagement = () => {
                             · {isPoiPublished(poi) ? "Published" : "Unpublished"}
                           </span>
                           <span style={{ color: poiComplete ? "#4ade80" : "#fbbf24", fontSize: 12, marginLeft: 6 }}>
-                            · {poiComplete ? "POI Content Complete" : "Needs POI Info, Quiz & Fun Fact"}
+                            · {poiComplete ? "Information complete" : "Needs Information, Quiz & Fun Fact"}
                           </span>
                         </li>
                       );
@@ -1045,11 +1047,11 @@ const LandmarkManagement = () => {
 
               <div style={{ padding: 14, borderRadius: 10, background: "#141210", border: "1px solid #2e2a24" }}>
                 <h3 style={{ color: "#fff", fontSize: 14, margin: "0 0 8px" }}>
-                  Assigned Landmark Content ({linkedContentItems.length})
+                  Whole-site information ({linkedContentItems.length})
                 </h3>
                 {linkedContentItems.length === 0 ? (
                   <p style={{ color: "#888", fontSize: 13, margin: 0 }}>
-                    No landmark content assigned yet. Check items under <strong>Assign Existing Landmark Content</strong> and save.
+                    No information is linked to this site yet. Choose the whole-site items above and save.
                   </p>
                 ) : (
                   <ul style={{ margin: 0, paddingLeft: 18, color: "#d6d3d1", fontSize: 13, lineHeight: 1.65 }}>
@@ -1088,9 +1090,9 @@ const LandmarkManagement = () => {
           border: "1px solid #39352c",
         }}
       >
-        <h3 style={{ color: "#f3d16f", marginTop: 0, marginBottom: 12 }}>Institution Landmarks</h3>
+        <h3 style={{ color: "#f3d16f", marginTop: 0, marginBottom: 12 }}>Active Landmark</h3>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: 16 }}>
-          {landmarks.map((landmark) => {
+          {visibleLandmarks.map((landmark) => {
             const isSelected = selectedLandmarkId === landmark.id;
             const isPub = landmark.status === "Published";
             return (

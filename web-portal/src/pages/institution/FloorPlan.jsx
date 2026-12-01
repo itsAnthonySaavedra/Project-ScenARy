@@ -1,23 +1,28 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { getAuth, onAuthStateChanged } from "firebase/auth";
 import { collection, doc, getDocs, getDoc, query, serverTimestamp, setDoc, updateDoc, where, deleteField } from "firebase/firestore";
 import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { QRCodeCanvas } from "qrcode.react";
 import commonStyles from "../../components/common/Common.module.css";
 import PageHeader from "../../components/common/PageHeader";
-import SetupFlowBanner from "../../components/common/SetupFlowBanner";
 import { db, storage } from "../../lib/firebase";
 import { writeAuditLog } from "../../lib/auditLog";
 import { isInstitutionActive } from "../../lib/institutionStatus";
 import { syncGeneratedInstitutionTour } from "../../lib/generatedTours";
 import { deleteStorageFile } from "../../lib/storageUpload";
 import { getFirebaseErrorMessage } from "../../lib/firebaseErrorMessage";
+import { useOptionalActiveLandmark } from "../../context/ActiveLandmarkContext";
 
 const FloorPlan = ({ adminMode = false }) => {
+  const activeLandmarkContext = useOptionalActiveLandmark();
+  const activeLandmarkId = adminMode ? "" : activeLandmarkContext?.activeLandmarkId || "";
+  const setActiveLandmarkId = activeLandmarkContext?.setActiveLandmarkId;
   const [institutionId, setInstitutionId] = useState(null);
   const [institutions, setInstitutions] = useState([]);
   const [institutionName, setInstitutionName] = useState("");
   const [floorPlan, setFloorPlan] = useState(null);
+  const [floorPlanIsLegacy, setFloorPlanIsLegacy] = useState(false);
+  const [selectedLandmarkId, setSelectedLandmarkId] = useState("");
   const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -27,21 +32,23 @@ const FloorPlan = ({ adminMode = false }) => {
   const [dragStart, setDragStart] = useState(null);
   const [pois, setPois] = useState([]);
   const [landmarks, setLandmarks] = useState([]);
-  const [contents, setContents] = useState([]);
   const [qrMessage, setQrMessage] = useState("");
   const [poiSearch, setPoiSearch] = useState("");
   const [selectedPoiId, setSelectedPoiId] = useState("");
   const [placementMode, setPlacementMode] = useState(false);
   const [savingMarker, setSavingMarker] = useState(false);
   const fileInputRef = useRef(null);
+  const floorPlanLoadVersion = useRef(0);
 
-  const loadInstitutionFloorPlan = async (id) => {
+  const loadInstitutionFloorPlan = useCallback(async (id, preferredLandmarkId = "") => {
+    const version = ++floorPlanLoadVersion.current;
     if (!id) {
       setInstitutionName("");
       setFloorPlan(null);
+      setFloorPlanIsLegacy(false);
+      setSelectedLandmarkId("");
       setPois([]);
       setLandmarks([]);
-      setContents([]);
       setMessage("");
       setLoading(false);
       return;
@@ -49,48 +56,68 @@ const FloorPlan = ({ adminMode = false }) => {
 
     setLoading(true);
     setMessage("");
+    setSelectedPoiId("");
+    setPlacementMode(false);
     try {
-      const [institutionSnapshot, floorPlanSnapshot, poiSnapshot, landmarkSnapshot, contentSnapshot] = await Promise.all([
+      const [institutionSnapshot, legacyFloorPlanSnapshot, poiSnapshot, landmarkSnapshot] = await Promise.all([
         getDoc(doc(db, "institutions", id)),
         getDoc(doc(db, "floorPlans", id)),
         getDocs(query(collection(db, "pois"), where("institutionId", "==", id))),
         getDocs(query(collection(db, "landmarks"), where("institutionId", "==", id))),
-        getDocs(query(collection(db, "content"), where("institutionId", "==", id))),
       ]);
+      if (version !== floorPlanLoadVersion.current) return;
       if (!institutionSnapshot.exists()) {
         setInstitutionName("");
         setFloorPlan(null);
+        setFloorPlanIsLegacy(false);
+        setSelectedLandmarkId("");
         setPois([]);
         setLandmarks([]);
-        setContents([]);
         setMessage("This institution no longer exists.");
         return;
       }
 
       const institution = institutionSnapshot.data();
+      const landmarkItems = landmarkSnapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+      const nextLandmarkId = landmarkItems.some((item) => item.id === preferredLandmarkId)
+        ? preferredLandmarkId
+        : landmarkItems[0]?.id || "";
+      const landmarkFloorPlanSnapshot = nextLandmarkId
+        ? await getDoc(doc(db, "landmarkFloorPlans", nextLandmarkId))
+        : null;
+      if (version !== floorPlanLoadVersion.current) return;
+      const hasLandmarkPlan =
+        landmarkFloorPlanSnapshot?.exists() &&
+        landmarkFloorPlanSnapshot.data()?.institutionId === id &&
+        landmarkFloorPlanSnapshot.data()?.landmarkId === nextLandmarkId;
+      const hasLegacyPlan = legacyFloorPlanSnapshot.exists();
       setInstitutionName(institution.name || id);
-      setFloorPlan(floorPlanSnapshot.exists()
-        ? { id: floorPlanSnapshot.id, ...floorPlanSnapshot.data() }
-        : null);
+      setSelectedLandmarkId(nextLandmarkId);
+      setFloorPlanIsLegacy(!hasLandmarkPlan && hasLegacyPlan);
+      setFloorPlan(hasLandmarkPlan
+        ? { id: landmarkFloorPlanSnapshot.id, ...landmarkFloorPlanSnapshot.data() }
+        : hasLegacyPlan
+          ? { id: legacyFloorPlanSnapshot.id, ...legacyFloorPlanSnapshot.data() }
+          : null);
       setPois(poiSnapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
-      setLandmarks(landmarkSnapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
-      setContents(contentSnapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+      setLandmarks(landmarkItems);
       setMessage(isInstitutionActive(institution)
         ? ""
         : "This institution is inactive. Its saved floor plan is shown for administrative review.");
     } catch (error) {
+      if (version !== floorPlanLoadVersion.current) return;
       console.error("Unable to load institution floor plan:", error);
       setMessage(
         getFirebaseErrorMessage(error, "Unable to load this institution's floor plan. Refresh and try again."),
       );
       setFloorPlan(null);
+      setFloorPlanIsLegacy(false);
       setPois([]);
       setLandmarks([]);
-      setContents([]);
     } finally {
-      setLoading(false);
+      if (version === floorPlanLoadVersion.current) setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => onAuthStateChanged(getAuth(), async (user) => {
     if (!user) {
@@ -109,7 +136,6 @@ const FloorPlan = ({ adminMode = false }) => {
         setFloorPlan(null);
         setPois([]);
         setLandmarks([]);
-        setContents([]);
         setLoading(false);
         return;
       }
@@ -117,7 +143,7 @@ const FloorPlan = ({ adminMode = false }) => {
       const profile = await getDoc(doc(db, "users", user.uid));
       const id = profile.exists() ? profile.data().institutionId : null;
       setInstitutionId(id || "");
-      await loadInstitutionFloorPlan(id);
+      if (!id) setLoading(false);
     } catch (error) {
       console.error("Unable to initialize floor plan:", error);
       setMessage(
@@ -127,12 +153,31 @@ const FloorPlan = ({ adminMode = false }) => {
     }
   }), [adminMode]);
 
+  useEffect(() => {
+    if (adminMode || !institutionId || !activeLandmarkId) return;
+    loadInstitutionFloorPlan(institutionId, activeLandmarkId);
+  }, [activeLandmarkId, adminMode, institutionId, loadInstitutionFloorPlan]);
+
+  const handleLandmarkChange = async (event) => {
+    const id = event.target.value;
+    setSelectedLandmarkId(id);
+    setLoading(true);
+    setScale(1);
+    setOffset({ x: 0, y: 0 });
+    setSelectedPoiId("");
+    setPlacementMode(false);
+    setQrMessage("");
+    if (adminMode) await loadInstitutionFloorPlan(institutionId, id);
+    else setActiveLandmarkId?.(id);
+  };
+
   const handleInstitutionChange = async (event) => {
     const id = event.target.value;
     setInstitutionId(id);
     setScale(1);
     setOffset({ x: 0, y: 0 });
     setSelectedPoiId("");
+    setSelectedLandmarkId("");
     setQrMessage("");
     await loadInstitutionFloorPlan(id);
   };
@@ -220,7 +265,7 @@ const FloorPlan = ({ adminMode = false }) => {
 
   const uploadFloorPlan = async (event) => {
     event.preventDefault();
-    if (!institutionId || !file) return;
+    if (!institutionId || !selectedLandmarkId || !file) return;
     setUploading(true);
     setMessage("");
     let uploadStage = "uploading the file to Firebase Storage";
@@ -228,7 +273,7 @@ const FloorPlan = ({ adminMode = false }) => {
     let uploadCompleted = false;
     let floorPlanSaved = false;
     try {
-      const storagePath = `floor-plans/${institutionId}/${Date.now()}-${file.name.replace(/[^a-z0-9._-]/gi, "-")}`;
+      const storagePath = `floor-plans/${institutionId}/${selectedLandmarkId}-${Date.now()}-${file.name.replace(/[^a-z0-9._-]/gi, "-")}`;
       uploadedStoragePath = storagePath;
       const fileRef = ref(storage, storagePath);
       await uploadBytes(fileRef, file, { contentType: file.type });
@@ -237,15 +282,17 @@ const FloorPlan = ({ adminMode = false }) => {
       uploadStage = "saving floor-plan metadata in Firestore";
       const floorPlanData = {
         institutionId,
+        landmarkId: selectedLandmarkId,
         name: file.name,
         fileType: file.type,
         storagePath,
         url,
         updatedAt: serverTimestamp(),
       };
-      await setDoc(doc(db, "floorPlans", institutionId), floorPlanData, { merge: true });
+      await setDoc(doc(db, "landmarkFloorPlans", selectedLandmarkId), floorPlanData, { merge: true });
       floorPlanSaved = true;
-      setFloorPlan({ ...floorPlanData, id: institutionId });
+      setFloorPlan({ ...floorPlanData, id: selectedLandmarkId });
+      setFloorPlanIsLegacy(false);
 
       const warnings = [];
       try {
@@ -260,8 +307,8 @@ const FloorPlan = ({ adminMode = false }) => {
           actorRole: "institution",
           action: "floorPlan.uploaded",
           entityType: "floorPlan",
-          entityId: institutionId,
-          metadata: { institutionId, fileName: file.name, fileType: file.type },
+          entityId: selectedLandmarkId,
+          metadata: { institutionId, landmarkId: selectedLandmarkId, fileName: file.name, fileType: file.type },
           throwOnFailure: true,
         });
       } catch (auditError) {
@@ -269,7 +316,7 @@ const FloorPlan = ({ adminMode = false }) => {
         warnings.push("its activity record could not be saved");
       }
 
-      if (floorPlan?.storagePath && floorPlan.storagePath !== storagePath) {
+      if (!floorPlanIsLegacy && floorPlan?.storagePath && floorPlan.storagePath !== storagePath) {
         try {
           await deleteStorageFile(floorPlan.storagePath);
         } catch (cleanupError) {
@@ -321,15 +368,31 @@ const FloorPlan = ({ adminMode = false }) => {
   };
 
   const placeSelectedPoi = async (event) => {
-    if (!placementMode || !selectedPoiId || !floorPlan || floorPlan.fileType === "application/pdf") return;
+    if (
+      !placementMode ||
+      !selectedLandmarkId ||
+      !visiblePois.some((poi) => poi.id === selectedPoiId) ||
+      !floorPlan ||
+      floorPlan.fileType === "application/pdf"
+    ) return;
     const bounds = event.currentTarget.getBoundingClientRect();
     const x = Math.max(0, Math.min(100, ((event.clientX - bounds.left) / bounds.width) * 100));
     const y = Math.max(0, Math.min(100, ((event.clientY - bounds.top) / bounds.height) * 100));
     setSavingMarker(true);
     try {
       const position = { x: Number(x.toFixed(3)), y: Number(y.toFixed(3)) };
-      await updateDoc(doc(db, "pois", selectedPoiId), { floorPlanPosition: position, updatedAt: serverTimestamp() });
-      setPois((current) => current.map((poi) => poi.id === selectedPoiId ? { ...poi, floorPlanPosition: position } : poi));
+      await updateDoc(doc(db, "pois", selectedPoiId), {
+        floorPlanPosition: position,
+        floorPlanLandmarkId: floorPlanIsLegacy ? deleteField() : selectedLandmarkId,
+        updatedAt: serverTimestamp(),
+      });
+      setPois((current) => current.map((poi) => {
+        if (poi.id !== selectedPoiId) return poi;
+        const updatedPoi = { ...poi, floorPlanPosition: position };
+        if (floorPlanIsLegacy) delete updatedPoi.floorPlanLandmarkId;
+        else updatedPoi.floorPlanLandmarkId = selectedLandmarkId;
+        return updatedPoi;
+      }));
       setPlacementMode(false);
       setMessage("POI location saved.");
       try {
@@ -339,7 +402,7 @@ const FloorPlan = ({ adminMode = false }) => {
           action: "floorPlan.poi_placed",
           entityType: "poi",
           entityId: selectedPoiId,
-          metadata: { institutionId, name: pois.find((poi) => poi.id === selectedPoiId)?.name || "" },
+          metadata: { institutionId, landmarkId: selectedLandmarkId, name: pois.find((poi) => poi.id === selectedPoiId)?.name || "" },
           throwOnFailure: true,
         });
       } catch (auditError) {
@@ -355,18 +418,20 @@ const FloorPlan = ({ adminMode = false }) => {
   };
 
   const removeSelectedPoiPin = async () => {
-    if (!selectedPoiId) return;
+    if (!selectedPoiId || !placedPois.some((poi) => poi.id === selectedPoiId)) return;
     setSavingMarker(true);
     setMessage("");
     try {
       await updateDoc(doc(db, "pois", selectedPoiId), {
         floorPlanPosition: deleteField(),
+        floorPlanLandmarkId: deleteField(),
         updatedAt: serverTimestamp(),
       });
       setPois((current) => current.map((poi) => {
         if (poi.id !== selectedPoiId) return poi;
         const updatedPoi = { ...poi };
         delete updatedPoi.floorPlanPosition;
+        delete updatedPoi.floorPlanLandmarkId;
         return updatedPoi;
       }));
       setPlacementMode(false);
@@ -378,7 +443,7 @@ const FloorPlan = ({ adminMode = false }) => {
           action: "floorPlan.poi_pin_removed",
           entityType: "poi",
           entityId: selectedPoiId,
-          metadata: { institutionId, name: pois.find((poi) => poi.id === selectedPoiId)?.name || "" },
+          metadata: { institutionId, landmarkId: selectedLandmarkId, name: pois.find((poi) => poi.id === selectedPoiId)?.name || "" },
           throwOnFailure: true,
         });
       } catch (auditError) {
@@ -398,37 +463,28 @@ const FloorPlan = ({ adminMode = false }) => {
     setOffset({ x: event.clientX - dragStart.x, y: event.clientY - dragStart.y });
   };
 
-  if (loading) return <div style={{ padding: 20, color: "#fff" }}>Loading floor plan...</div>;
+  if (
+    loading ||
+    (!adminMode && activeLandmarkId && selectedLandmarkId !== activeLandmarkId)
+  ) {
+    return <div style={{ padding: 20, color: "#fff" }}>Loading floor plan...</div>;
+  }
 
-  const unplacedPois = pois.filter((poi) => !poi.floorPlanPosition);
+  const selectedLandmark = landmarks.find((landmark) => landmark.id === selectedLandmarkId);
+  const visiblePois = pois.filter((poi) => poi.landmarkId === selectedLandmarkId);
+  const hasCurrentPlanPin = (poi) => Boolean(
+    poi.floorPlanPosition &&
+    (floorPlanIsLegacy
+      ? !poi.floorPlanLandmarkId
+      : poi.floorPlanLandmarkId === selectedLandmarkId),
+  );
+  const placedPois = visiblePois.filter(hasCurrentPlanPin);
+  const unplacedPois = visiblePois.filter((poi) => !hasCurrentPlanPin(poi));
   const matchingUnplacedPois = unplacedPois.filter((poi) => poi.name?.toLowerCase().includes(poiSearch.trim().toLowerCase()));
-
-  const setupFlowProps = {
-    hasLandmarkPinAndInfo: landmarks.some(
-      (l) =>
-        typeof l.lat === "number" &&
-        typeof l.lng === "number" &&
-        (l.landmarkName || l.institutionName) &&
-        (l.info?.description || l.description),
-    ),
-    hasContentItems: contents.length > 0,
-    hasLinkedLandmarkContent: landmarks.some(
-      (l) => Array.isArray(l.contentIds) && l.contentIds.length > 0,
-    ),
-    hasPoiWithImageAndContent: pois.some(
-      (p) =>
-        Boolean(p.imageUrl || p.markerImageUrl) &&
-        Array.isArray(p.contentIds) &&
-        p.contentIds.length > 0,
-    ),
-    hasFloorPlanOrPlacedPois:
-      Boolean(floorPlan) || pois.some((p) => Boolean(p.floorPlanPosition)),
-  };
 
   if (adminMode) {
     const selectedInstitution = institutions.find((institution) => institution.id === institutionId);
     const selectedPoi = pois.find((poi) => poi.id === selectedPoiId);
-    const placedPois = pois.filter((poi) => poi.floorPlanPosition);
     const landmarkPoiGroups = landmarks.map((landmark) => {
       const landmarkPois = pois.filter((poi) => poi.landmarkId === landmark.id);
       return {
@@ -465,6 +521,24 @@ const FloorPlan = ({ adminMode = false }) => {
             </select>
           </label>
           {selectedInstitution && <p style={{ margin: "10px 0 0", color: "#aaa" }}>Viewing: {institutionName}</p>}
+          {institutionId && landmarks.length > 0 && (
+            <label htmlFor="admin-floor-plan-landmark" style={{ display: "block", marginTop: 12, color: "#ddd" }}>
+              Landmark
+              <select
+                id="admin-floor-plan-landmark"
+                value={selectedLandmarkId}
+                onChange={handleLandmarkChange}
+                className={commonStyles.formControl}
+                style={{ display: "block", marginTop: 6, width: "auto", minWidth: 280, padding: 8, colorScheme: "dark" }}
+              >
+                {landmarks.map((landmark) => (
+                  <option key={landmark.id} value={landmark.id}>
+                    {landmark.landmarkName || landmark.institutionName || landmark.id}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {message && <p role="status" style={{ marginTop: 10, color: "#fbbf24" }}>{message}</p>}
         </div>
         {!institutionId ? (
@@ -473,13 +547,13 @@ const FloorPlan = ({ adminMode = false }) => {
           </section>
         ) : !floorPlan ? (
           <section className={commonStyles.contentCard} style={{ padding: 20, color: "#999" }}>
-            No floor plan has been uploaded for this institution.
+            No floor plan has been uploaded for this landmark.
           </section>
         ) : (
           <section className={commonStyles.contentCard} style={{ padding: 16, display: "flex", flexDirection: "column", alignItems: "stretch", gap: 12, minHeight: 0 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
               <h3 style={{ color: "#fff", margin: 0 }}>{floorPlan.name || "Floor plan"}</h3>
-              <span style={{ color: "#999" }}>{placedPois.length} of {pois.length} POIs placed · Read-only</span>
+              <span style={{ color: "#999" }}>{placedPois.length} of {visiblePois.length} POIs placed · Read-only</span>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(220px, 300px)", gap: 16, alignItems: "start" }}>
               {floorPlan.fileType === "application/pdf" ? (
@@ -633,19 +707,41 @@ const FloorPlan = ({ adminMode = false }) => {
     <div style={{ padding: 20, color: "#ccc" }}>
       <PageHeader
         eyebrow="Experience design"
-        title="Floor Plan"
-        description="Upload a floor plan, then place your existing POIs on it for visitors to tap."
+        title="Site Map"
+        description="Choose the active site, upload its map or floor plan, then mark where each visitor stop is located."
       />
-      <SetupFlowBanner {...setupFlowProps} />
+      {landmarks.length > 0 && (
+        <label htmlFor="curator-floor-plan-landmark" style={{ display: "block", maxWidth: 420, marginBottom: 16, color: "#fff" }}>
+          Active site
+          <select
+            id="curator-floor-plan-landmark"
+            className={commonStyles.formControl}
+            value={selectedLandmarkId}
+            onChange={handleLandmarkChange}
+            style={{ display: "block", marginTop: 6 }}
+          >
+            {landmarks.map((landmark) => (
+              <option key={landmark.id} value={landmark.id}>
+                {landmark.landmarkName || landmark.institutionName || landmark.id}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {floorPlanIsLegacy && (
+        <p role="status" style={{ color: "#fbbf24", margin: "0 0 16px" }}>
+          Showing the institution’s legacy floor plan. Uploading here creates a separate floor plan for {selectedLandmark?.landmarkName || "this landmark"}.
+        </p>
+      )}
 
       <div style={{ display: "grid", gridTemplateColumns: "minmax(280px, 360px) 1fr", gap: 20, alignItems: "start" }}>
         <form onSubmit={uploadFloorPlan} className={commonStyles.contentCard} style={{ display: "flex", flexDirection: "column", gap: 12, padding: 20 }}>
-          <h3 style={{ color: "#fff" }}>Floor plan file</h3>
+          <h3 style={{ color: "#fff" }}>{selectedLandmark?.landmarkName || "Site"} map or floor plan</h3>
           <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={handleFileChange} style={{ color: "#ccc" }} />
           <small style={{ color: "#888" }}>PNG, JPG, WEBP, or PDF. Maximum 15 MB. Uploading replaces the current floor plan.</small>
           {file && <div style={{ color: "#d4af37" }}>Selected: {file.name}</div>}
           {message && <div role="status" style={{ color: message.includes("successfully") ? "#86efac" : "#fbbf24" }}>{message}</div>}
-          <button className={commonStyles.btnPrimary} disabled={!file || uploading}>{uploading ? "Uploading..." : "Upload Floor Plan"}</button>
+          <button className={commonStyles.btnPrimary} disabled={!file || !selectedLandmarkId || uploading}>{uploading ? "Uploading..." : "Upload Floor Plan"}</button>
         </form>
 
         <section className={commonStyles.contentCard} style={{ padding: 16, display: "flex", flexDirection: "column", minWidth: 0 }}>
@@ -656,30 +752,30 @@ const FloorPlan = ({ adminMode = false }) => {
           {floorPlan ? floorPlan.fileType === "application/pdf" ? <iframe title="Uploaded floor plan" src={floorPlan.url} style={{ width: "100%", height: 600, border: "1px solid #444", background: "#fff" }} /> : <>
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
               <select className={commonStyles.formControl} value={selectedPoiId} onChange={(event) => setSelectedPoiId(event.target.value)} style={{ width: "auto", minWidth: 220, padding: 8, colorScheme: "dark" }}>
-                <option value="">Select a POI to place or move</option>
-                {pois.map((poi) => <option key={poi.id} value={poi.id}>{poi.name}</option>)}
+                <option value="">Select a visitor stop to place or move</option>
+                {visiblePois.map((poi) => <option key={poi.id} value={poi.id}>{poi.name}</option>)}
               </select>
               <button type="button" className={commonStyles.btnPrimary} disabled={!selectedPoiId || savingMarker} onClick={() => setPlacementMode((current) => !current)}>
-                  {placementMode ? "Click the floorplan..." : pois.some((poi) => poi.id === selectedPoiId && poi.floorPlanPosition) ? "Move POI pin" : "Place POI pin"}
+                  {placementMode ? "Click the map..." : placedPois.some((poi) => poi.id === selectedPoiId) ? "Move stop marker" : "Place stop marker"}
               </button>
-                <button type="button" className={commonStyles.btnOutline} disabled={!selectedPoiId || savingMarker || !pois.some((poi) => poi.id === selectedPoiId && poi.floorPlanPosition)} onClick={removeSelectedPoiPin}>
+                <button type="button" className={commonStyles.btnOutline} disabled={!selectedPoiId || savingMarker || !placedPois.some((poi) => poi.id === selectedPoiId)} onClick={removeSelectedPoiPin}>
                   Remove pin
                 </button>
-              {pois.length === 0 && <small style={{ color: "#888" }}>Create POIs first, then place them here.</small>}
+              {visiblePois.length === 0 && <small style={{ color: "#888" }}>Create visitor stops for this site first, then place them here.</small>}
             </div>
-            <section aria-label="Unplaced points of interest" style={{ marginBottom: 12, padding: 12, border: "1px solid #444", background: "#171717" }}>
+            <section aria-label="Visitor stops without a map marker" style={{ marginBottom: 12, padding: 12, border: "1px solid #444", background: "#171717" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
-                <strong style={{ color: "#fff" }}>Unplaced POIs <span style={{ color: "#d4af37" }}>({unplacedPois.length})</span></strong>
-                <input type="search" aria-label="Search unplaced POIs" placeholder="Search unplaced POIs" value={poiSearch} onChange={(event) => setPoiSearch(event.target.value)} style={{ minWidth: 220, padding: 8 }} />
+                <strong style={{ color: "#fff" }}>Stops without a map marker <span style={{ color: "#d4af37" }}>({unplacedPois.length})</span></strong>
+                <input type="search" aria-label="Search stops without a map marker" placeholder="Search visitor stops" value={poiSearch} onChange={(event) => setPoiSearch(event.target.value)} style={{ minWidth: 220, padding: 8 }} />
               </div>
               {matchingUnplacedPois.length === 0 ? <small style={{ color: "#888" }}>{unplacedPois.length ? "No unplaced POIs match this search." : "All POIs have been placed."}</small> : <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {matchingUnplacedPois.map((poi) => <button key={poi.id} type="button" className={commonStyles.btnOutline} onClick={() => { setSelectedPoiId(poi.id); setPlacementMode(true); }}>{poi.name || "Unnamed POI"} · Place</button>)}
+                {matchingUnplacedPois.map((poi) => <button key={poi.id} type="button" className={commonStyles.btnOutline} onClick={() => { setSelectedPoiId(poi.id); setPlacementMode(true); }}>{poi.name || "Unnamed visitor stop"} · Place</button>)}
               </div>}
             </section>
             <div onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={() => setDragStart(null)} onPointerCancel={() => setDragStart(null)} style={{ display: "flex", justifyContent: "center", alignItems: "center", width: "100%", height: 600, overflow: "hidden", background: "#f5f5f5", border: placementMode ? "2px solid #d4af37" : "1px solid #444", cursor: placementMode ? "crosshair" : dragStart ? "grabbing" : "grab", touchAction: "none" }}>
               <div onClick={placeSelectedPoi} style={{ position: "relative", display: "inline-block", height: "100%", maxWidth: "100%", transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`, transformOrigin: "top left" }}>
                 <img src={floorPlan.url} alt={floorPlan.name} draggable="false" style={{ display: "block", width: "auto", height: "100%", maxWidth: "100%", maxHeight: "100%", userSelect: "none" }} />
-                {pois.filter((poi) => poi.floorPlanPosition).map((poi) => <button key={poi.id} type="button" title={poi.name} onClick={(event) => { event.stopPropagation(); setSelectedPoiId(poi.id); }} style={{ position: "absolute", left: `${poi.floorPlanPosition.x}%`, top: `${poi.floorPlanPosition.y}%`, transform: "translate(-50%, -50%)", width: 34, height: 34, borderRadius: "50%", border: "2px solid #fff", background: poi.id === selectedPoiId ? "#ef4444" : "#d4af37", color: "#111", cursor: "pointer", boxShadow: "0 2px 7px #0008", fontWeight: 700 }}>•</button>)}
+                {placedPois.map((poi) => <button key={poi.id} type="button" title={poi.name} onClick={(event) => { event.stopPropagation(); setSelectedPoiId(poi.id); }} style={{ position: "absolute", left: `${poi.floorPlanPosition.x}%`, top: `${poi.floorPlanPosition.y}%`, transform: "translate(-50%, -50%)", width: 34, height: 34, borderRadius: "50%", border: "2px solid #fff", background: poi.id === selectedPoiId ? "#ef4444" : "#d4af37", color: "#111", cursor: "pointer", boxShadow: "0 2px 7px #0008", fontWeight: 700 }}>•</button>)}
               </div>
             </div>
           </> : <div style={{ height: 600, display: "grid", placeItems: "center", border: "1px dashed #555", color: "#888" }}>Your floor plan preview will appear here.</div>}

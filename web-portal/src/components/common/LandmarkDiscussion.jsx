@@ -20,7 +20,7 @@ const formatMessageTime = (message) => {
 };
 
 const roleLabels = new Map([
-  ["3d-modeler", "3D Modeler"],
+  ["3d-modeler", "Designer"],
   ["curator", "Curator"],
   ["institution", "Curator"],
 ]);
@@ -209,7 +209,7 @@ function LandmarkDiscussionThread({ institutionId, landmarkId, landmarkName, sus
     <section className={styles.discussion} aria-labelledby={headingId}>
       <div className={styles.header}>
         <div className={styles.heading}>
-          <h3 id={headingId}>Modeler–Curator discussion</h3>
+          <h3 id={headingId}>Designer–Curator discussion</h3>
           {landmarkName && <p>{landmarkName}</p>}
         </div>
         <button

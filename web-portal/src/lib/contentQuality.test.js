@@ -40,13 +40,41 @@ test("landmark publication requires saved coordinates and a published POI", () =
     { ...readyInformation, id: "fact", type: "Fun Fact", data: { facts: ["This site had a fort."] } },
     { ...readyInformation, id: "vr", type: "VR Model", data: { modelUrl: "https://scenary.test/fort.glb" } },
   ];
-  const poiContent = contents.slice(0, 3).map((item) => ({ ...item, id: `poi-${item.id}`, scope: "POI" }));
-  const poi = { landmarkId: "fort", contentIds: poiContent.map(({ id }) => id), status: "Published" };
+  const poiContent = contents.slice(0, 3).map((item) => ({
+    ...item,
+    id: `poi-${item.id}`,
+    scope: "POI",
+    status: "Published",
+  }));
+  const poi = {
+    landmarkId: "fort",
+    contentIds: poiContent.map(({ id }) => id),
+    status: "Published",
+    imageUrl: "https://scenary.test/fort-stop.jpg",
+    markerImageUrl: "https://scenary.test/fort-plaque.jpg",
+    markerWidthMeters: 0.3,
+  };
   const options = { contents: [...contents, ...poiContent], pois: [poi] };
   const coords = { lat: 10.3, lng: 123.9 };
   assert.equal(evaluateLandmarkReadiness(landmark, options).canPublish, false);
   assert.equal(evaluateLandmarkReadiness(landmark, { ...options, overrideCoords: coords }).canPublish, true);
   assert.equal(evaluateLandmarkReadiness({ ...landmark, ...coords }, options).canPublish, true);
+  assert.equal(
+    evaluateLandmarkReadiness({ ...landmark, ...coords }, {
+      ...options,
+      pois: [{ ...poi, markerImageUrl: "" }],
+    }).canPublish,
+    false,
+  );
+  assert.equal(
+    evaluateLandmarkReadiness({ ...landmark, ...coords }, {
+      ...options,
+      contents: options.contents.map((item) =>
+        item.id === "poi-info" ? { ...item, status: "Awaiting Content" } : item,
+      ),
+    }).canPublish,
+    false,
+  );
   assert.equal(evaluateLandmarkReadiness({ ...landmark, ...coords }, { ...options, pois: [{ ...poi, status: "Unpublished" }] }).canPublish, false);
 });
 

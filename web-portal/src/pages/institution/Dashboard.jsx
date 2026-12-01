@@ -9,7 +9,6 @@ import { cleanFeedbackComment, getRatingStats, loadFeedback } from "../../lib/us
 import { MODEL_CONTENT_TYPE, normalizeContentType } from "../../lib/contentTypes";
 import { getFirebaseErrorMessage } from "../../lib/firebaseErrorMessage";
 import dashboardStyles from '../../components/features/dashboard/Dashboard.module.css';
-import SetupFlowBanner from "../../components/common/SetupFlowBanner";
 
 ChartJS.register(ArcElement, Tooltip, Legend, CategoryScale, LinearScale, BarElement);
 
@@ -210,13 +209,6 @@ const InstituteDashboard = () => {
                 }
             />
 
-            <SetupFlowBanner
-  hasLandmarkPinAndInfo={dashboard.landmarks > 0}
-  hasContentItems={dashboard.content > 0}
-  hasLinkedLandmarkContent={dashboard.landmarks > 0 && dashboard.content > 0}
-  hasPoiWithImageAndContent={dashboard.pois > 0 && dashboard.content > 0}
-/>
-{warning && <p role="status" style={{ color: "#fbbf24" }}>{warning}</p>}
             {warning && <p role="status" style={{ color: "#fbbf24" }}>{warning}</p>}
 
             <section className={dashboardStyles.statsGrid}>

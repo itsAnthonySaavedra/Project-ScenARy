@@ -112,6 +112,18 @@ const generateTemporaryPassword = () => {
   return Array.from(values, (value) => characters[value % characters.length]).join("");
 };
 
+const getPasswordSetupActionSettings = (role: UserType["role"]) => {
+  const portalType =
+    role === "admin" || role === "superadmin"
+      ? "admin"
+      : role === "3d-modeler"
+        ? "3d-modeler"
+        : "institution";
+  return {
+    url: `${window.location.origin}/login?type=${portalType}`,
+  };
+};
+
 const formatUserDate = (value: unknown) => {
   if (!value) return "Not recorded";
   const timestamp = value as { toDate?: () => Date };
@@ -377,7 +389,7 @@ const UserManagement: React.FC = () => {
   const handleResendSetupLink = async (user: UserType) => {
     setResendingSetupLinkFor(user.id);
     try {
-      await sendPasswordResetEmail(auth, user.email);
+      await sendPasswordResetEmail(auth, user.email, getPasswordSetupActionSettings(user.role));
       alert(`A password setup link was sent to ${user.email}.`);
     } catch (error) {
       console.error("Unable to send account setup email:", error);
@@ -520,7 +532,7 @@ const UserManagement: React.FC = () => {
             institutionIds: [institutionId],
             canPreviewUnpublishedSite: true,
             status: "Active",
-            mustChangePassword: true,
+            mustChangePassword: false,
             createdAt: serverTimestamp(),
           });
         } catch (profileError) {
@@ -547,7 +559,7 @@ const UserManagement: React.FC = () => {
             institutionIds: [institutionId],
             canPreviewUnpublishedSite: true,
             status: "Active",
-            mustChangePassword: true,
+            mustChangePassword: false,
             createdAt: new Date().toISOString(),
           },
         ]);
@@ -581,7 +593,11 @@ const UserManagement: React.FC = () => {
         }
 
         try {
-          await sendPasswordResetEmail(auth, accountEmail);
+          await sendPasswordResetEmail(
+            auth,
+            accountEmail,
+            getPasswordSetupActionSettings("curator"),
+          );
         } catch (emailError) {
           console.error("Institution account created, but password email could not be sent:", emailError);
           warnings.push(
@@ -724,7 +740,7 @@ const UserManagement: React.FC = () => {
       return;
     }
     if (role === "3d-modeler" && normalizedInstitutionIds.length === 0) {
-      setUserFormError("Select at least one institution for this 3D modeler account.");
+      setUserFormError("Select at least one institution for this Designer account.");
       return;
     }
     setLoading(true);
@@ -878,7 +894,7 @@ const UserManagement: React.FC = () => {
         }
         let setupEmailSent = true;
         try {
-          await sendPasswordResetEmail(auth, email);
+          await sendPasswordResetEmail(auth, email, getPasswordSetupActionSettings(role));
         } catch (setupEmailError) {
           console.error("User was created, but the password setup email could not be sent:", setupEmailError);
           setupEmailSent = false;
@@ -1168,7 +1184,7 @@ const UserManagement: React.FC = () => {
                         {["institution", "curator"].includes(user.role)
                           ? "Curator"
                           : user.role === "3d-modeler"
-                            ? "3D modeler"
+                            ? "Designer"
                             : user.role}
                       </td>
                       <td>
@@ -1331,7 +1347,7 @@ const UserManagement: React.FC = () => {
                       {["institution", "curator"].includes(detailsUser.role)
                         ? "Curator"
                         : detailsUser.role === "3d-modeler"
-                          ? "3D modeler"
+                          ? "Designer"
                           : detailsUser.role || "-"}
                     </p>
                   </div>
@@ -1405,7 +1421,7 @@ const UserManagement: React.FC = () => {
                       {r === "curator"
                         ? "Curator"
                         : r === "3d-modeler"
-                          ? "3D modeler"
+                          ? "Designer"
                           : r}
                     </option>
                   ))}

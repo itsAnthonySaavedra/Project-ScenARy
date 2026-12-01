@@ -5,15 +5,12 @@ import styles from "../components/common/Common.module.css";
 const COLLAB_EMAIL = "scenaryqa@gmail.com"; // Replace with your team's email
 
 export default function CollabPage() {
-  const [showContactInfo, setShowContactInfo] = useState(false);
   const [copied, setCopied] = useState("");
   const [proposal, setProposal] = useState({
     name: "",
-    organization: "",
-    track: "Historical / Cultural & Educational Site",
-    siteOrProject: "",
-    timeline: "",
-    details: "",
+    organizationTitle: "",
+    siteOrLandmark: "",
+    briefDescription: "",
   });
 
   const handleChange = (e) => {
@@ -21,26 +18,31 @@ export default function CollabPage() {
     setProposal((prev) => ({ ...prev, [name]: value }));
   };
 
-  const scrollToProposal = () => {
-    setShowContactInfo(true);
-    setTimeout(() => {
-      document.getElementById("propose-form")?.scrollIntoView({ behavior: "smooth" });
-    }, 50);
+  const handleProposalSubmit = (event) => {
+    event.preventDefault();
+    window.location.href = mailtoLink;
   };
 
-  const subjectText = `ScenARy Collaboration Proposal - ${
-    proposal.siteOrProject.trim() || proposal.track
+  const scrollToProposal = () => {
+    document.getElementById("propose-form")?.scrollIntoView({ behavior: "smooth" });
+  };
+
+  const subjectText = `ScenARy Curator Collaboration Request - ${
+    proposal.siteOrLandmark.trim() || proposal.organizationTitle.trim() || "Cultural Site"
   }`;
 
   const bodyText = [
-    `Name: ${proposal.name.trim() || "[Your Name]"}`,
-    `Organization / Title: ${proposal.organization.trim() || "[Organization / Title]"}`,
-    `Collaboration Track: ${proposal.track}`,
-    `Site / Landmark / Project: ${proposal.siteOrProject.trim() || "[Site or Project Name]"}`,
-    `Preferred Timeline: ${proposal.timeline.trim() || "[Target Timeline]"}`,
+    `Curator / Contact Name: ${proposal.name.trim() || "[Your Name]"}`,
+    `Organization / Title: ${
+      proposal.organizationTitle.trim() || "[Your organization and title]"
+    }`,
+    `Site / Landmark: ${proposal.siteOrLandmark.trim() || "[Site or Landmark Name]"}`,
     "",
-    "Message / AR Goals:",
-    proposal.details.trim() || "[Describe your collaboration idea, site details, or 3D/AR needs]",
+    "Brief Description & Notes:",
+    proposal.briefDescription.trim() ||
+      "[Briefly describe the site and your role as its curator]",
+    "",
+    "Please attach proof of your authority to represent this site, such as an appointment or authorization letter, an official institution page, or other relevant documentation.",
   ].join("\n");
 
   const mailtoLink = `mailto:${COLLAB_EMAIL}?subject=${encodeURIComponent(
@@ -116,7 +118,7 @@ export default function CollabPage() {
               marginBottom: "1rem",
             }}
           >
-            Partner with <span style={{ color: "var(--color-accent-gold)" }}>ScenARy</span>
+            Collaborate with <span style={{ color: "var(--color-accent-gold)" }}>ScenARy</span>
           </h1>
           <p
             style={{
@@ -126,7 +128,7 @@ export default function CollabPage() {
               marginBottom: "2rem",
             }}
           >
-            We collaborate with creators, venues, and organizations to bring spaces to life through high-fidelity Augmented Reality.
+            We partner with cultural institutions and site curators to bring historical landmarks to life through Augmented Reality tours.
           </p>
           <button
             type="button"
@@ -134,7 +136,7 @@ export default function CollabPage() {
             className={styles.btnPrimary}
             style={{ textDecoration: "none", cursor: "pointer", border: "none" }}
           >
-            Propose a Collaboration
+            Request Curator Collaboration
           </button>
         </section>
 
@@ -152,13 +154,13 @@ export default function CollabPage() {
           <div className={styles.contentCard}>
             <div className={styles.contentImage}>
               <div className={styles.contentTitleOverlay}>
-                <h3>Digital Preservation</h3>
-                <p>3D Spatial Scanning &amp; Anchoring</p>
+                <h3>Heritage &amp; Landmark Context</h3>
+                <p>Guided Historical &amp; Cultural Tours</p>
               </div>
             </div>
             <div className={styles.contentDetails}>
               <p className={styles.contentDescription}>
-                Convert historical sites, ruins, and artifacts into permanent, highly accurate 3D spatial models. Preserve fragile heritage in an immersive digital format accessible anywhere in the world.
+                Present landmarks, historical points of interest, and stories with clear context for visitors. Curators provide site details and reference materials while our team handles spatial and 3D production.
               </p>
             </div>
           </div>
@@ -167,13 +169,13 @@ export default function CollabPage() {
           <div className={styles.contentCard}>
             <div className={styles.contentImage}>
               <div className={styles.contentTitleOverlay}>
-                <h3>Educational Immersion</h3>
-                <p>Interactive Curriculum &amp; Tours</p>
+                <h3>Interactive Visitor Experience</h3>
+                <p>On-Site AR &amp; Learning Prompts</p>
               </div>
             </div>
             <div className={styles.contentDetails}>
               <p className={styles.contentDescription}>
-                Empower students, researchers, and visitors to interactively explore contexts on-site or remotely. Embed rich metadata, timeline triggers, and audio narratives directly into the AR space.
+                Help students, researchers, and visitors explore landmarks interactively on-site through points of interest, historical notes, and engaging prompts.
               </p>
             </div>
           </div>
@@ -209,9 +211,9 @@ export default function CollabPage() {
               <span style={{ fontSize: "2rem", fontWeight: "bold", color: "var(--color-accent-gold)" }}>
                 01
               </span>
-              <h4 style={{ margin: "1rem 0 0.5rem", color: "#fff" }}>Proposal</h4>
+              <h4 style={{ margin: "1rem 0 0.5rem", color: "#fff" }}>Submit Details</h4>
               <p style={{ color: "var(--color-text-muted)", fontSize: "0.85rem" }}>
-                Submit site details, photos, or spatial scan data.
+                Share your institution, landmark name, brief site info, and verification details via email.
               </p>
             </div>
 
@@ -226,9 +228,9 @@ export default function CollabPage() {
               <span style={{ fontSize: "2rem", fontWeight: "bold", color: "var(--color-accent-gold)" }}>
                 02
               </span>
-              <h4 style={{ margin: "1rem 0 0.5rem", color: "#fff" }}>Co-Creation</h4>
+              <h4 style={{ margin: "1rem 0 0.5rem", color: "#fff" }}>Verification &amp; Setup</h4>
               <p style={{ color: "var(--color-text-muted)", fontSize: "0.85rem" }}>
-                Our spatial engine maps anchors and renders interactive scenes.
+                Once verified externally, an admin sets up your curator account and sends a password link.
               </p>
             </div>
 
@@ -243,9 +245,9 @@ export default function CollabPage() {
               <span style={{ fontSize: "2rem", fontWeight: "bold", color: "var(--color-accent-gold)" }}>
                 03
               </span>
-              <h4 style={{ margin: "1rem 0 0.5rem", color: "#fff" }}>Testing &amp; Review</h4>
+              <h4 style={{ margin: "1rem 0 0.5rem", color: "#fff" }}>Site &amp; AR Build</h4>
               <p style={{ color: "var(--color-text-muted)", fontSize: "0.85rem" }}>
-                Inspect and refine the experience in-situ with preview keys.
+                Add site details and POIs while our team prepares needed 3D and AR assets.
               </p>
             </div>
 
@@ -260,15 +262,15 @@ export default function CollabPage() {
               <span style={{ fontSize: "2rem", fontWeight: "bold", color: "var(--color-accent-gold)" }}>
                 04
               </span>
-              <h4 style={{ margin: "1rem 0 0.5rem", color: "#fff" }}>Public Launch</h4>
+              <h4 style={{ margin: "1rem 0 0.5rem", color: "#fff" }}>Review &amp; Publish</h4>
               <p style={{ color: "var(--color-text-muted)", fontSize: "0.85rem" }}>
-                Publish live for visitors, students, and global explorers.
+                Test points of interest and QR codes before making the tour available.
               </p>
             </div>
           </div>
         </section>
 
-        {/* --- CONTACT & PROPOSAL SECTION --- */}
+        {/* --- EMAIL SECTION --- */}
         <section id="propose-form" className={styles.settingsContainer}>
           <div
             className={styles.modalContent}
@@ -280,202 +282,151 @@ export default function CollabPage() {
             }}
           >
             <div className={styles.modalHeader}>
-              <h3>Collaboration Email Builder</h3>
+              <h3>Curator Collaboration Request</h3>
               <p style={{ color: "var(--color-text-muted)", fontSize: "0.9rem", marginTop: "0.5rem" }}>
-                Fill out your details to generate a pre-addressed email with a subject line and summary, or copy the email/draft directly.
+                Send your institution and landmark details to start verification. You can attach supporting documents or site photos directly in your email.
               </p>
             </div>
 
-            {!showContactInfo ? (
-              <div style={{ textAlign: "center", padding: "2rem 0" }}>
+            <form onSubmit={handleProposalSubmit} style={{ display: "flex", flexDirection: "column", gap: "1rem", marginTop: "1rem" }}>
+              <div
+                style={{
+                  background: "rgba(255,255,255,0.03)",
+                  padding: "1rem 1.2rem",
+                  borderRadius: "8px",
+                  border: "1px solid rgba(255,255,255,0.08)",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "0.75rem",
+                }}
+              >
+                <div>
+                  <p style={{ color: "var(--color-accent-gold)", fontWeight: "bold", marginBottom: "0.2rem", fontSize: "0.85rem" }}>
+                    To:
+                  </p>
+                  <p style={{ color: "#fff", fontSize: "1rem", margin: 0 }}>{COLLAB_EMAIL}</p>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setShowContactInfo(true)}
-                  className={styles.btnPrimary}
+                  onClick={() => handleCopy(COLLAB_EMAIL, "email")}
+                  style={{
+                    padding: "0.45rem 0.85rem",
+                    borderRadius: "6px",
+                    border: "1px solid var(--color-accent-gold)",
+                    background: "transparent",
+                    color: "var(--color-accent-gold)",
+                    cursor: "pointer",
+                    fontSize: "0.8rem",
+                  }}
                 >
-                  Reveal Contact &amp; Email Builder
+                  {copied === "email" ? "Copied Email" : "Copy Email"}
                 </button>
               </div>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: "1rem", marginTop: "1rem" }}>
-                <div
-                  style={{
-                    background: "rgba(255,255,255,0.03)",
-                    padding: "1rem 1.2rem",
-                    borderRadius: "8px",
-                    border: "1px solid rgba(255,255,255,0.08)",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    flexWrap: "wrap",
-                    gap: "0.75rem",
-                  }}
-                >
-                  <div>
-                    <p style={{ color: "var(--color-accent-gold)", fontWeight: "bold", marginBottom: "0.2rem", fontSize: "0.85rem" }}>
-                      To:
-                    </p>
-                    <p style={{ color: "#fff", fontSize: "1rem", margin: 0 }}>{COLLAB_EMAIL}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy(COLLAB_EMAIL, "email")}
-                    style={{
-                      padding: "0.45rem 0.85rem",
-                      borderRadius: "6px",
-                      border: "1px solid var(--color-accent-gold)",
-                      background: "transparent",
-                      color: "var(--color-accent-gold)",
-                      cursor: "pointer",
-                      fontSize: "0.8rem",
-                    }}
-                  >
-                    {copied === "email" ? "Copied Email" : "Copy Email"}
-                  </button>
-                </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "1rem" }}>
-                  <div>
-                    <label style={{ display: "block", color: "#fff", fontSize: "0.85rem", marginBottom: "0.35rem" }}>
-                      Your Name
-                    </label>
-                    <input
-                      type="text"
-                      name="name"
-                      value={proposal.name}
-                      onChange={handleChange}
-                      placeholder="Full name"
-                      style={inputStyle}
-                    />
-                  </div>
+              <div>
+                <label style={{ display: "block", color: "#fff", fontSize: "0.85rem", marginBottom: "0.35rem" }}>
+                  Name
+                </label>
+                <input
+                  type="text"
+                  name="name"
+                  value={proposal.name}
+                  onChange={handleChange}
+                  placeholder="Your full name"
+                  autoComplete="name"
+                  required
+                  style={inputStyle}
+                />
+              </div>
 
-                  <div>
-                    <label style={{ display: "block", color: "#fff", fontSize: "0.85rem", marginBottom: "0.35rem" }}>
-                      Organization / Title
-                    </label>
-                    <input
-                      type="text"
-                      name="organization"
-                      value={proposal.organization}
-                      onChange={handleChange}
-                      placeholder="Institution, museum, or studio"
-                      style={inputStyle}
-                    />
-                  </div>
-                </div>
+              <div>
+                <label style={{ display: "block", color: "#fff", fontSize: "0.85rem", marginBottom: "0.35rem" }}>
+                  Organization Title
+                </label>
+                <input
+                  type="text"
+                  name="organizationTitle"
+                  value={proposal.organizationTitle}
+                  onChange={handleChange}
+                  placeholder="Your title and cultural institution"
+                  required
+                  style={inputStyle}
+                />
+              </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "1rem" }}>
-                  <div>
-                    <label style={{ display: "block", color: "#fff", fontSize: "0.85rem", marginBottom: "0.35rem" }}>
-                      Collaboration Type
-                    </label>
-                    <select
-                      name="track"
-                      value={proposal.track}
-                      onChange={handleChange}
-                      style={{ ...inputStyle, background: "#141414" }}
-                    >
-                      <option value="Historical / Cultural & Educational Site">
-                        Historical / Cultural &amp; Educational Site
-                      </option>
-                      <option value="3D Modeling / Spatial Scanning">
-                        3D Modeling / Spatial Scanning
-                      </option>
-                    </select>
-                  </div>
+              <div>
+                <label style={{ display: "block", color: "#fff", fontSize: "0.85rem", marginBottom: "0.35rem" }}>
+                  Site / Landmark
+                </label>
+                <input
+                  type="text"
+                  name="siteOrLandmark"
+                  value={proposal.siteOrLandmark}
+                  onChange={handleChange}
+                  placeholder="e.g., Fort San Pedro"
+                  required
+                  style={inputStyle}
+                />
+              </div>
 
-                  <div>
-                    <label style={{ display: "block", color: "#fff", fontSize: "0.85rem", marginBottom: "0.35rem" }}>
-                      Site / Landmark / Project
-                    </label>
-                    <input
-                      type="text"
-                      name="siteOrProject"
-                      value={proposal.siteOrProject}
-                      onChange={handleChange}
-                      placeholder="e.g., Landmark or project name"
-                      style={inputStyle}
-                    />
-                  </div>
-                </div>
+              <div>
+                <label style={{ display: "block", color: "#fff", fontSize: "0.85rem", marginBottom: "0.35rem" }}>
+                  Brief Description &amp; Notes
+                </label>
+                <textarea
+                  name="briefDescription"
+                  rows={4}
+                  value={proposal.briefDescription}
+                  onChange={handleChange}
+                  placeholder="Briefly describe the site and your role as its curator"
+                  required
+                  style={{ ...inputStyle, resize: "vertical" }}
+                />
+              </div>
 
-                <div>
-                  <label style={{ display: "block", color: "#fff", fontSize: "0.85rem", marginBottom: "0.35rem" }}>
-                    Preferred Timeline
-                  </label>
-                  <input
-                    type="text"
-                    name="timeline"
-                    value={proposal.timeline}
-                    onChange={handleChange}
-                    placeholder="e.g., Q1 2027 or flexible"
-                    style={inputStyle}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ display: "block", color: "#fff", fontSize: "0.85rem", marginBottom: "0.35rem" }}>
-                    AR Goals &amp; Details
-                  </label>
-                  <textarea
-                    name="details"
-                    rows={4}
-                    value={proposal.details}
-                    onChange={handleChange}
-                    placeholder="Share what site or assets you have, your goals, and any questions..."
-                    style={{ ...inputStyle, resize: "vertical" }}
-                  />
-                </div>
-
-                <div
-                  style={{
-                    background: "rgba(255,255,255,0.03)",
-                    padding: "0.9rem 1rem",
-                    borderRadius: "8px",
-                    border: "1px solid rgba(255,255,255,0.08)",
-                  }}
-                >
-                  <p style={{ color: "var(--color-accent-gold)", fontSize: "0.8rem", fontWeight: "bold", marginBottom: "0.25rem" }}>
-                    Subject Header Preview:
-                  </p>
-                  <p style={{ color: "#fff", fontSize: "0.9rem", margin: 0, wordBreak: "break-word" }}>
-                    {subjectText}
-                  </p>
-                </div>
-
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", marginTop: "0.25rem" }}>
-                  <a
-                    href={mailtoLink}
-                    className={styles.btnPrimary}
-                    style={{ textDecoration: "none", display: "inline-block" }}
-                  >
-                    Open in Email App
-                  </a>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleCopy(`To: ${COLLAB_EMAIL}\nSubject: ${subjectText}\n\n${bodyText}`, "draft")
-                    }
-                    style={{
-                      padding: "0.8rem 1.25rem",
-                      borderRadius: "4px",
-                      border: "1px solid rgba(255,255,255,0.25)",
-                      background: "transparent",
-                      color: "#fff",
-                      cursor: "pointer",
-                      fontSize: "0.85rem",
-                    }}
-                  >
-                    {copied === "draft" ? "Copied Full Email Draft" : "Copy Subject & Body"}
-                  </button>
-                </div>
-
-                <p style={{ color: "var(--color-text-muted)", fontSize: "0.78rem", margin: "0.25rem 0 0" }}>
-                  Note: Very long `mailto:` links can be clipped by some mail clients—if you write a long message, use <strong>Copy Subject &amp; Body</strong> and paste it into your email.
+              <div>
+                <label style={{ display: "block", color: "#fff", fontSize: "0.85rem", marginBottom: "0.35rem" }}>
+                  Supporting Proof / Documents
+                </label>
+                <p style={{ color: "var(--color-text-muted)", fontSize: "0.82rem", margin: 0 }}>
+                  Attach proof of your authority to represent the site in the email app, such as an appointment or site authorization letter, an official institution page, or other relevant documentation.
                 </p>
               </div>
-            )}
+
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", marginTop: "0.25rem" }}>
+                <button
+                  type="submit"
+                  className={styles.btnPrimary}
+                  style={{ border: "none", cursor: "pointer" }}
+                >
+                  Open in Email App
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleCopy(`To: ${COLLAB_EMAIL}\nSubject: ${subjectText}\n\n${bodyText}`, "draft")
+                  }
+                  style={{
+                    padding: "0.8rem 1.25rem",
+                    borderRadius: "4px",
+                    border: "1px solid rgba(255,255,255,0.25)",
+                    background: "transparent",
+                    color: "#fff",
+                    cursor: "pointer",
+                    fontSize: "0.85rem",
+                  }}
+                >
+                  {copied === "draft" ? "Copied Full Email Draft" : "Copy Subject & Body"}
+                </button>
+              </div>
+
+              <p style={{ color: "var(--color-text-muted)", fontSize: "0.78rem", margin: "0.25rem 0 0" }}>
+                Add supporting proof in your email client before sending, such as an appointment or site authorization letter, an official institution page, or other relevant documentation. The proposal is reviewed by the ScenARy team by email; it does not create an account automatically.
+              </p>
+            </form>
           </div>
         </section>
       </div>

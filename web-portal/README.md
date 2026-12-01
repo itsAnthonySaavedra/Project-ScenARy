@@ -1,6 +1,6 @@
 # ScenARy Web Portal
 
-The React portal provides read-only content browsing for administrators, AR curation for Curators, and assigned-institution VR model uploads and review for Developers / 3D modellers. Published AR and VR content is released as a pair. The separate **ScenARy Mobile** app consumes published content from Firebase.
+The React portal provides read-only content browsing for administrators, AR curation for Curators, and assigned-institution VR model uploads and review for internal ScenARy Designers. Each Curator account can manage multiple landmarks under its institution. Published AR and VR content is released as a pair. The separate **ScenARy Mobile** app consumes published content from Firebase.
 
 ## Run locally
 
@@ -12,15 +12,21 @@ npm ci
 npm run dev
 ```
 
-Sign in with an Admin, Curator, or Developer account. New accounts receive a password setup email; Curator and Developer accounts must be assigned to an institution and are granted `canPreviewUnpublishedSite` for that institution when created or saved. Their web workspaces can preview drafts. The Unity app source is not included in this repository, so mobile preview access still needs to be enforced by the mobile client and Firestore rules. The shared Firebase client configuration is in [src/lib/firebase.js](src/lib/firebase.js). Run `npm run build` from `web-portal` to build into `dist/`, or run `npm run preview` to serve that build locally.
+Sign in with an Admin, Curator, or Designer account. Admins create Curator accounts after reviewing collaboration proposals and email a password setup link. New Designer accounts are assigned to one or more institutions and can access only their assigned institution's workspace data. The Unity app source is not included in this repository, so mobile preview access still needs to be enforced by the mobile client and Firestore rules. The shared Firebase client configuration is in [src/lib/firebase.js](src/lib/firebase.js). Run `npm run build` from `web-portal` to build into `dist/`, or run `npm run preview` to serve that build locally.
+
+The public **Propose a Collab** page is for new cultural-site Curators. It collects a contact name, organization/title, site name, and brief description, then opens a prefilled email; applicants attach verification documents in their email client. It does not create an account. **Start Building** is the login entry point for approved Curators.
+
+### Password setup email handler
+
+The Firebase-hosted `/__/auth/action` page cannot be styled by the portal. The portal includes a themed handler at `/auth/action`; deploy Hosting, then set the Password reset template's custom action URL in Firebase Authentication to `https://scenary-4f022.web.app/auth/action`. Add the deployed portal domain to Authentication's authorized domains. Password setup emails include a Login continuation URL and the handler returns users there after a successful reset.
 
 ## Export, upload, and publish an interactive tour
 
 1. Set up the landmark and its POIs, create complete AR content, and assign that content to its landmark or stops.
 2. Open **POIs** as the Curator and choose **Export POIs for Unity** on the landmark's card. The JSON contains landmark and POI IDs, names, and available content types.
-3. Send the JSON and GLB to the Unity developer. They can import the catalog or load the landmark's POIs directly from Firebase in the [Unity project](https://github.com/kirksamutya/ScenARy). They link model objects to existing POIs and export a ZIP with `model.glb` and `tour.json`.
-4. In the Developer **Model Workspace**, choose **Upload interactive tour ZIP**. The portal saves the GLB to Firebase Storage and the trigger links with the draft in Firestore.
-5. The Developer's submission records technical approval. The Curator previews and verifies the model; approval publishes the ready AR content and VR model together. The same workspace also supports direct GLB uploads for landmark models.
+3. The internal ScenARy Designer uses the assigned institution's reference files and POI data to link model objects to existing POIs, then exports a ZIP with `model.glb` and `tour.json`.
+4. In the Designer **Design Workspace**, choose **Import tour ZIP**. The portal saves the GLB to Firebase Storage and the trigger links with the draft in Firestore.
+5. The Designer's submission records technical approval. The Curator previews and verifies the model; approval publishes the ready AR content and VR model together. The same workspace also supports direct GLB uploads for landmark models.
 
 The portal stores the GLB in Firebase Storage and the object-to-POI links in Firestore. The app draws the distance indicators from those links and opens the POI's published Information, Fun Facts, and Quiz content. Older GLB-only app builds need one update for interactive stops.
 
@@ -55,7 +61,13 @@ The separate ScenARy Mobile Unity project uses these fields in its AR plaque sca
 
 ## Institution content limits
 
-Curators create AR Information, Quiz, and Fun Fact content and assign it to landmarks or POIs. Developers can preview drafts and upload a VR model for an assigned landmark after complete AR content is available there. Developer submission and Curator verification are both recorded; Curator approval atomically publishes the landmark's ready AR drafts with its VR model. A quiz can contain multiple true/false or multiple-choice questions and save shuffle settings. VR models belong to landmarks. Existing legacy model type names are normalized to **VR Model** in the portal.
+Curators create AR Information, Quiz, and Fun Fact content and assign it to landmarks or POIs. Internal Designers can preview drafts and upload a VR model for an assigned landmark after complete AR content is available there. Designer submission and Curator verification are both recorded; Curator approval atomically publishes the landmark's ready AR drafts with its VR model. A quiz can contain multiple true/false or multiple-choice questions and save shuffle settings. VR models belong to landmarks. Existing legacy model type names are normalized to **VR Model** in the portal.
+
+## Curator landmark setup and floor plans
+
+The Curator sidebar's **Active landmark** selector is shared across Curator pages and remembered per user and institution. New or incomplete landmarks are guided through a required, data-verified setup sequence; navigation stays locked to the current step until saved data satisfies it. An Admin may create the landmark and set its details and map pin before onboarding begins, so a Curator can correctly start at the next incomplete step. Curator-facing labels use **site**, **visitor stop**, and **visitor information** for the underlying landmark, POI, and content concepts. Setup covers site details, published whole-site information, a visitor stop with a location photo and plaque/sign photo plus its measured width, published stop information, a site map with a stop marker, Designer-submitted and Curator-approved 3D content, and site publishing. During the visitor-stop step, Visitor Information remains available so the Curator can create and publish Information, Fun Fact, and Quiz items before returning to Visitor Stops. The stop cannot be published until both photos, the plaque/sign width, and all three published information types are present. Stop information already assigned to a visitor stop cannot be assigned to another stop. Logout and administrator-help guidance remain available while locked.
+
+New floor plans are stored at `landmarkFloorPlans/{landmarkId}` with both `institutionId` and `landmarkId`. POI pin positions identify their plan through `floorPlanLandmarkId`; legacy positions without that field are shown only with the legacy `floorPlans/{institutionId}` image. If no landmark-specific plan exists, the portal continues to display that institution-level plan as a fallback. The public `/institution-map/{institutionId}` view lets visitors switch between the institution's landmarks. Generated tours retain the legacy `floorPlan` URL while also exposing `floorPlansByLandmark`. Deploy Firestore rules that authorize reads and writes to the new collection for the correct institution; client-side filtering is not an authorization boundary.
 
 ## Testing temporary site access
 
@@ -105,8 +117,8 @@ Audit records are stored in `auditLogs` with `actorId`, `actorRole`, `action`, `
 - `feedback.deleted`
 - `analytics.viewed`
 
-The portal also records Developer model uploads and approvals, Curator verification, and landmark discussion messages with attachment names. A complete audit trail still requires every write path, including mobile clients and trusted backend jobs, to write corresponding records.
+The portal also records Designer model uploads and approvals, Curator verification, and landmark discussion messages with attachment names. A complete audit trail still requires every write path, including mobile clients and trusted backend jobs, to write corresponding records.
 
 ## Collaboration and access control
 
-Each landmark has a Developer / Curator discussion thread for reference images, notes, and PDF contracts. Attachments are stored under `collaboration-files/{institutionId}/{landmarkId}/`. The project has a Storage rules file, but no checked-in Firestore rules file; configure and deploy Firestore rules in Firebase before production so users can only read or write records for their assigned institution. Client-side route checks are not an authorization boundary.
+Each landmark has a Designer / Curator discussion thread for coordination and attachments. Designers can open floor plans and site/POI images already uploaded by Curators from the selected institution and landmark. Chat attachments are stored under `collaboration-files/{institutionId}/{landmarkId}/`. The project has a Storage rules file, but no checked-in Firestore rules file; configure and deploy Firestore rules in Firebase before production so users can only read or write records for their assigned institution. Client-side route checks are not an authorization boundary.

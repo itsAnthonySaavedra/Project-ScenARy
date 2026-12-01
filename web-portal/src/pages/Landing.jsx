@@ -22,7 +22,7 @@ const Landing = () => {
             Curator Login
           </Link>
           <Link to="/login?type=3d-modeler" className={styles.btnOutline}>
-            Modeler Login
+            Designer Login
           </Link>
         </div>
       </nav>
@@ -37,9 +37,17 @@ const Landing = () => {
             platform. Build, explore, and learn from historical sites in
             immersive detail.
           </p>
-          <Link to="/login?type=institution" className={styles.btnPrimary}>
-            Start Building
-          </Link>
+          <div className={styles.heroActions}>
+            <Link to="/login?type=institution" className={styles.btnPrimary}>
+              Start Building
+            </Link>
+            <Link to="/collab" className={styles.btnOutline}>
+              Propose a Collab
+            </Link>
+          </div>
+          <p className={styles.heroText} style={{ fontSize: "0.9rem", marginTop: "-1.5rem" }}>
+            Start Building is for approved Curators. New site partners can propose a collaboration.
+          </p>
         </div>
       </header>
 

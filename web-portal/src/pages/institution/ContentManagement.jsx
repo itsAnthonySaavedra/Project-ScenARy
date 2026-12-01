@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
 import {
   collection,
   onSnapshot,
@@ -25,7 +26,6 @@ import ModelSpawnPointEditor from "../../components/common/ModelSpawnPointEditor
 import QuizEditor from "../../components/common/QuizEditor";
 import FunFactsEditor from "../../components/common/FunFactsEditor";
 import { CONTENT_SCOPES, getContentScope } from "../../lib/contentScope";
-import SetupFlowBanner from "../../components/common/SetupFlowBanner";
 import {
   CONTENT_TYPES,
   MODEL_CONTENT_TYPE,
@@ -39,26 +39,32 @@ import {
   hasPublishedInstitutionARContent,
   hasReadyLandmarkARContent,
   isContentReady,
-  isPoiPublished,
 } from "../../lib/contentQuality";
 import { createDefaultModelSpawnPoint, normalizeModelSpawnPoint, serializeModelSpawnPoint } from "../../lib/modelSpawnPoint";
 import { getFirebaseErrorMessage } from "../../lib/firebaseErrorMessage";
 import { approvePlainModelForInstitution, approveTourForInstitution, isTourPackage } from "../../lib/tourPackageStore.js";
 import { useAuth } from "../../context/AuthContext";
 import LandmarkDiscussion from "../../components/common/LandmarkDiscussion";
+import { useActiveLandmark } from "../../context/ActiveLandmarkContext";
+import { useCuratorSetup } from "../../context/CuratorSetupContext";
+import { findOtherPoiAssignment } from "../../lib/poiContentAssignments";
+
+const getAudienceLabel = (scope) => (
+  scope === "Landmark" ? "Whole site" : scope === "POI" ? "One visitor stop" : scope
+);
 
 const InstituteContentManagement = () => {
   const { currentRole } = useAuth();
+  const { activeLandmarkId } = useActiveLandmark();
+  const { lockedLandmarkProgress } = useCuratorSetup();
   const [contents, setContents] = useState([]);
   const [institutionLandmarks, setInstitutionLandmarks] = useState([]);
-  const [institutionPois, setInstitutionPois] = useState([]);
-  const [discussionLandmarkId, setDiscussionLandmarkId] = useState("");
   const [assignmentTargets, setAssignmentTargets] = useState([]);
-  const [selectedContentIds, setSelectedContentIds] = useState([]);
+  const [storedSelectedContentIds, setStoredSelectedContentIds] = useState([]);
+  const [selectionLandmarkId, setSelectionLandmarkId] = useState("");
   const [selectedTargetId, setSelectedTargetId] = useState("");
   const [bulkMessage, setBulkMessage] = useState("");
   const [assigningContent, setAssigningContent] = useState(false);
-  const [filter, setFilter] = useState("All");
   const [scopeFilter, setScopeFilter] = useState("All");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedType, setSelectedType] = useState("");
@@ -94,6 +100,16 @@ const InstituteContentManagement = () => {
   const [saveWarning, setSaveWarning] = useState("");
   const [approvalError, setApprovalError] = useState("");
   const [approvingContentId, setApprovingContentId] = useState("");
+  const selectedContentIds =
+    selectionLandmarkId === activeLandmarkId ? storedSelectedContentIds : [];
+  const updateSelectedContentIds = (updater) => {
+    setSelectionLandmarkId(activeLandmarkId);
+    setStoredSelectedContentIds((current) => {
+      const currentSelection =
+        selectionLandmarkId === activeLandmarkId ? current : [];
+      return typeof updater === "function" ? updater(currentSelection) : updater;
+    });
+  };
 
   useEffect(() => {
     const auth = getAuth();
@@ -135,8 +151,6 @@ const InstituteContentManagement = () => {
     if (!userInstitutionId) {
       setContents([]);
       setInstitutionLandmarks([]);
-      setInstitutionPois([]);
-      setDiscussionLandmarkId("");
       setAssignmentTargets([]);
       return undefined;
     }
@@ -165,6 +179,7 @@ const InstituteContentManagement = () => {
       setAssignmentTargets([
         ...landmarkDocs.map((item) => ({
           id: item.id,
+          institutionId: item.data().institutionId,
           targetKey: `landmarks:${item.id}`,
           name: item.data().landmarkName || item.data().institutionName || "Unnamed landmark",
           collectionName: "landmarks",
@@ -175,6 +190,7 @@ const InstituteContentManagement = () => {
         })),
         ...poiDocs.map((item) => ({
           id: item.id,
+          institutionId: item.data().institutionId,
           targetKey: `pois:${item.id}`,
           name: item.data().name || "Unnamed POI",
           collectionName: "pois",
@@ -199,9 +215,6 @@ const InstituteContentManagement = () => {
           ...item.data(),
         }));
         setInstitutionLandmarks(parsedLandmarks);
-        setDiscussionLandmarkId((prev) =>
-          parsedLandmarks.some((l) => l.id === prev) ? prev : parsedLandmarks[0]?.id || "",
-        );
         updateAssignmentTargets(landmarks, pois);
       },
       (error) => {
@@ -216,7 +229,6 @@ const InstituteContentManagement = () => {
       query(collection(db, "pois"), where("institutionId", "==", institutionId)),
       (snapshot) => {
         pois = snapshot.docs;
-        setInstitutionPois(pois.map((item) => ({ id: item.id, ...item.data() })));
         updateAssignmentTargets(landmarks, pois);
       },
       (error) => {
@@ -234,12 +246,12 @@ const InstituteContentManagement = () => {
     };
   }, [userInstitutionId, isAuthChecking]);
 
-  const handleOpenCreateModal = () => {
+  const handleOpenCreateModal = (initialScope = "") => {
     setIsEditMode(false);
     setEditDocId(null);
     setFormTitle("");
-    setFormScope("");
-    setFormStatus("Awaiting Content");
+    setFormScope(initialScope);
+    setFormStatus(initialScope ? "Published" : "Awaiting Content");
     setFormInfoDesc("");
     setFormFacts([""]);
     setFormModelUrl("");
@@ -343,7 +355,7 @@ const InstituteContentManagement = () => {
         }
       }
       await deleteDoc(doc(db, "content", deleteDocId));
-      setSelectedContentIds((current) => current.filter((id) => id !== deleteDocId));
+      updateSelectedContentIds((current) => current.filter((id) => id !== deleteDocId));
       try {
         await writeAuditLog({
           actorId: getAuth().currentUser?.uid,
@@ -368,14 +380,34 @@ const InstituteContentManagement = () => {
   };
 
   const assignSelectedContent = async () => {
-    const target = assignmentTargets.find((item) => item.targetKey === selectedTargetId);
+    const target = activeAssignmentTargets.find((item) => item.targetKey === selectedTargetId);
     if (!target || selectedContentIds.length === 0) return;
+    if (target.collectionName === "pois") {
+      const alreadyUsed = selectedContentIds
+        .map((id) => contents.find((item) => item.id === id))
+        .filter(Boolean)
+        .map((item) => ({
+          item,
+          poi: findOtherPoiAssignment(
+            item,
+            assignmentTargets.filter((assignment) => assignment.collectionName === "pois"),
+            target.id,
+          ),
+        }))
+        .find((entry) => entry.poi);
+      if (alreadyUsed) {
+        setBulkMessage(
+          `"${alreadyUsed.item.title || alreadyUsed.item.type}" is already added to ${alreadyUsed.poi.name}. Information for a visitor stop can only be used at one stop.`,
+        );
+        return;
+      }
+    }
     const compatibleIds = selectedContentIds.filter((id) => {
       const item = contents.find((content) => content.id === id);
       return item && getContentScope(item) === target.scope;
     });
     if (compatibleIds.length === 0) {
-      setBulkMessage(`Select content scoped to ${target.scope} to assign it to this target.`);
+      setBulkMessage(`Select items marked for ${getAudienceLabel(target.scope)} to add them here.`);
       return;
     }
     const assignedIds = target.contentIds || [];
@@ -408,7 +440,7 @@ const InstituteContentManagement = () => {
         console.error("Content was assigned, but its audit record could not be written:", auditError);
         auditWarning = " The content was assigned, but its activity record could not be written.";
       }
-      setSelectedContentIds([]);
+      updateSelectedContentIds([]);
       setSelectedTargetId("");
       let successMessage = `${compatibleIds.length} item${compatibleIds.length === 1 ? "" : "s"} assigned to ${target.name}.`;
       if (compatibleIds.length < selectedContentIds.length) {
@@ -734,15 +766,36 @@ const InstituteContentManagement = () => {
     setIsViewModalOpen(true);
   };
 
-  const filteredContents = contents
-    .filter((c) => filter === "All" || (filter === "Needs attention" ? !isContentReady(c) : c.status === filter))
+  const activeAssignmentTargets = assignmentTargets.filter(
+    (target) => target.id === activeLandmarkId || target.landmarkId === activeLandmarkId,
+  );
+  const activeSelectedTargetId = activeAssignmentTargets.some(
+    (target) => target.targetKey === selectedTargetId,
+  ) ? selectedTargetId : "";
+  const activeTargetIds = new Set(activeAssignmentTargets.map((target) => target.id));
+  const activeAssignedContentIds = new Set(
+    activeAssignmentTargets.flatMap((target) => target.contentIds || []),
+  );
+  const assignedContentIds = new Set(
+    assignmentTargets.flatMap((target) => target.contentIds || []),
+  );
+  const activeContents = contents.filter((item) => {
+    const linkedTargetId = item.data?.landmarkId || item.targetId;
+    if (linkedTargetId && activeTargetIds.has(linkedTargetId)) return true;
+    if (linkedTargetId && assignmentTargets.some((target) => target.id === linkedTargetId)) return false;
+    if (activeAssignedContentIds.has(item.id)) return true;
+    return !assignedContentIds.has(item.id) && !item.targetId && !item.data?.landmarkId;
+  });
+  const filteredContents = activeContents
     .filter((c) => scopeFilter === "All" || getContentScope(c) === scopeFilter)
     .filter((c) => c.title?.toLowerCase().includes(searchTerm.toLowerCase()));
 
-  const incompleteCount = contents.filter((item) => !isContentReady(item)).length;
-  const siteReadiness = getInstitutionContentReadiness(contents);
-  const activeDiscussionLandmark = institutionLandmarks.find((item) => item.id === discussionLandmarkId);
-  const hasPublishedPoi = institutionPois.some(isPoiPublished);
+  const incompleteCount = activeContents.filter((item) => !isContentReady(item)).length;
+  const siteReadiness = getInstitutionContentReadiness(activeContents);
+  const activeDiscussionLandmark = institutionLandmarks.find((item) => item.id === activeLandmarkId);
+  const currentSetupStep = lockedLandmarkProgress?.steps?.[lockedLandmarkProgress.stepIndex];
+  const isSiteContentStep = currentSetupStep?.key === "landmarkContent";
+  const isVisitorStopContentStep = currentSetupStep?.key === "poi";
   const previewTarget = assignmentTargets.find((item) => item.id === currentContent?.targetId);
   const previewLandmarkId = currentContent?.data?.landmarkId || previewTarget?.landmarkId || currentContent?.targetId;
   const previewLandmark = institutionLandmarks.find((item) => item.id === previewLandmarkId);
@@ -759,32 +812,47 @@ const InstituteContentManagement = () => {
     <div style={{ width: "100%", padding: "20px" }}>
       <PageHeader
         eyebrow="Curator workspace"
-        title="Content Management"
-        description="Create, publish or unpublish, and manage AR content for your institution, then review VR models and coordinate with your 3D modeller."
+        title="Visitor Information"
+        description="Create the information, fun facts, and quizzes visitors will see across your site or at a specific visitor stop."
       />
-      <SetupFlowBanner
-        hasLandmarkPinAndInfo={institutionLandmarks.some(
-          (l) =>
-            typeof l.lat === "number" &&
-            typeof l.lng === "number" &&
-            (l.landmarkName || l.institutionName) &&
-            (l.info?.description || l.description),
-        )}
-        hasContentItems={contents.length > 0}
-        hasLinkedLandmarkContent={institutionLandmarks.some(
-          (l) => Array.isArray(l.contentIds) && l.contentIds.length > 0,
-        )}
-        hasPoiWithImageAndContent={institutionPois.some(
-          (p) =>
-            Boolean(p.imageUrl || p.markerImageUrl) &&
-            Array.isArray(p.contentIds) &&
-            p.contentIds.length > 0,
-        )}
-        hasFloorPlanOrPlacedPois={
-          institutionPois.some((p) => Boolean(p.floorPlanPosition)) || hasPublishedPoi
-        }
-        hasPublishedPoi={hasPublishedPoi}
-      />
+      {(isSiteContentStep || isVisitorStopContentStep) && (
+        <section
+          aria-label="Setup guide"
+          style={{
+            marginBottom: 16,
+            padding: 16,
+            borderRadius: 8,
+            color: "#eee",
+            background: "rgba(212,175,55,.08)",
+            border: "1px solid rgba(212,175,55,.35)",
+          }}
+        >
+          <strong style={{ color: "#f3d16f" }}>
+            {isSiteContentStep ? "For the whole site" : "For your visitor stop"}
+          </strong>
+          <p style={{ margin: "6px 0 12px", color: "#ccc" }}>
+            {isSiteContentStep
+              ? "Create and publish an Information item, a Fun Fact, and a Quiz. After creating each item, select it below, choose your active site, and select “Add selected here”."
+              : "Create and publish an Information item, a Fun Fact, and a Quiz for the stop you are setting up. Then return to Visitor Stops to add the photos and connect these items."}
+          </p>
+          <button
+            type="button"
+            className={commonStyles.btnPrimary}
+            onClick={() => handleOpenCreateModal(isSiteContentStep ? "Landmark" : "POI")}
+            disabled={!userInstitutionId}
+          >
+            {isSiteContentStep ? "Create site information" : "Create stop information"}
+          </button>
+          {isVisitorStopContentStep && (
+            <Link
+              to="/institution/pois"
+              style={{ marginLeft: 12, color: "#f3d16f", fontWeight: 700 }}
+            >
+              Return to Visitor Stops
+            </Link>
+          )}
+        </section>
+      )}
       <div
         role="status"
         style={{
@@ -820,20 +888,6 @@ const InstituteContentManagement = () => {
 
       {userInstitutionId && institutionLandmarks.length > 0 && (
         <section aria-label="Landmark discussion" style={{ marginBottom: "1rem" }}>
-          <label htmlFor="content-discussion-landmark">Chat landmark</label>
-          <select
-            id="content-discussion-landmark"
-            className={commonStyles.formControl}
-            value={discussionLandmarkId}
-            onChange={(event) => setDiscussionLandmarkId(event.target.value)}
-            style={{ maxWidth: 320 }}
-          >
-            {institutionLandmarks.map((landmark) => (
-              <option key={landmark.id} value={landmark.id}>
-                {landmark.landmarkName || landmark.institutionName || "Unnamed landmark"}
-              </option>
-            ))}
-          </select>
           {activeDiscussionLandmark && (
             <LandmarkDiscussion
               institutionId={userInstitutionId}
@@ -848,36 +902,16 @@ const InstituteContentManagement = () => {
       {/* CONTROLS */}
       <div className={tableStyles.controls} style={{ marginBottom: "2rem" }}>
         <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap" }}>
-          {[
-            "All",
-            "Awaiting Content",
-            "Awaiting Curator Approval",
-            "Awaiting Admin Approval",
-            "Published",
-            "Rejected",
-            "Deactivated",
-            "Needs attention",
-          ].map((status) => (
-            <button
-              key={status}
-              className={`${tableStyles.tabBtn} ${filter === status ? tableStyles.tabBtnAdminActive : ""}`}
-              onClick={() => setFilter(status)}
-            >
-              {status === "All" ? "All Content" : status}
-            </button>
-          ))}
-        </div>
-        <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap" }}>
           <select
             className={commonStyles.formControl}
             aria-label="Filter content by area"
             value={scopeFilter}
             onChange={(e) => setScopeFilter(e.target.value)}
           >
-            <option value="All">All Areas</option>
+            <option value="All">Whole site and visitor stops</option>
             {CONTENT_SCOPES.map((scope) => (
               <option key={scope} value={scope}>
-                {scope}
+                {getAudienceLabel(scope)}
               </option>
             ))}
           </select>
@@ -892,13 +926,13 @@ const InstituteContentManagement = () => {
             onClick={handleOpenCreateModal}
             disabled={!userInstitutionId}
           >
-            <i className="fa-solid fa-plus"></i> Create Content
+            <i className="fa-solid fa-plus"></i> Create information
           </button>
         </div>
       </div>
 
       <p style={{ color: "#888", marginBottom: "1.5rem" }}>
-        Create reusable content here, choose whether it is Published or Unpublished, and assign it from Landmark or POI management. You can permanently delete your own content items; only administrators can deactivate content.
+        Choose where each item belongs: the whole site or one visitor stop. To add an item, select it below, choose the site or stop, then select “Add selected here”.
       </p>
 
       {selectedContentIds.length > 0 && (
@@ -907,29 +941,29 @@ const InstituteContentManagement = () => {
           <select
             className={commonStyles.formControl}
             aria-label="Choose assignment target"
-            value={selectedTargetId}
+            value={activeSelectedTargetId}
             onChange={(event) => setSelectedTargetId(event.target.value)}
             style={{ maxWidth: 320 }}
           >
-            <option value="">Assign to landmark or POI...</option>
-            {assignmentTargets.map((target) => (
+            <option value="">Choose a site or visitor stop...</option>
+            {activeAssignmentTargets.map((target) => (
               <option key={target.targetKey} value={target.targetKey}>
-                {target.scope}: {target.name}
+                {getAudienceLabel(target.scope)}: {target.name}
               </option>
             ))}
           </select>
           <button
             type="button"
             className={commonStyles.btnPrimary}
-            disabled={!selectedTargetId || assigningContent}
+            disabled={!activeSelectedTargetId || assigningContent}
             onClick={assignSelectedContent}
           >
-            {assigningContent ? "Assigning..." : "Assign selected"}
+            {assigningContent ? "Adding..." : "Add selected here"}
           </button>
           <button
             type="button"
             className={commonStyles.btnCancel}
-            onClick={() => setSelectedContentIds([])}
+            onClick={() => updateSelectedContentIds([])}
           >
             Clear selection
           </button>
@@ -965,7 +999,7 @@ const InstituteContentManagement = () => {
               <th>Title</th>
               <th>Institution</th>
               <th>Type</th>
-              <th>Area</th>
+              <th>Shown at</th>
               <th>Status</th>
               <th>Quality</th>
               <th>Actions</th>
@@ -976,18 +1010,34 @@ const InstituteContentManagement = () => {
               filteredContents.map((item) => (
                 <tr key={item.id}>
                   <td>
-                    <input
-                      type="checkbox"
-                      aria-label={`Select ${item.title || "content"}`}
-                      checked={selectedContentIds.includes(item.id)}
-                      onChange={() =>
-                        setSelectedContentIds((current) =>
+                    {getContentScope(item) === "POI" &&
+                    findOtherPoiAssignment(
+                      item,
+                      assignmentTargets.filter((target) => target.collectionName === "pois"),
+                    ) ? (
+                      <span
+                        title={`Already assigned to ${findOtherPoiAssignment(item, assignmentTargets.filter((target) => target.collectionName === "pois")).name}`}
+                        style={{ color: "#a8a29e", fontSize: ".8rem" }}
+                      >
+                        Already assigned
+                      </span>
+                    ) : (
+                    <button
+                      type="button"
+                      className={selectedContentIds.includes(item.id) ? commonStyles.btnPrimary : commonStyles.btnOutline}
+                      aria-label={`${selectedContentIds.includes(item.id) ? "Unselect" : "Select"} ${item.title || "content"} for assignment`}
+                      aria-pressed={selectedContentIds.includes(item.id)}
+                      onClick={() =>
+                        updateSelectedContentIds((current) =>
                           current.includes(item.id)
                             ? current.filter((id) => id !== item.id)
                             : [...current, item.id],
                         )
                       }
-                    />
+                    >
+                      {selectedContentIds.includes(item.id) ? "Selected" : "Select"}
+                    </button>
+                    )}
                   </td>
                   <td style={{ color: "#fff", fontWeight: "500" }}>{item.title}</td>
                   <td>
@@ -997,7 +1047,7 @@ const InstituteContentManagement = () => {
                     </span>
                   </td>
                   <td>{item.type}</td>
-                  <td>{item.scope || item.contentScope || "Unclassified"}</td>
+                  <td>{getAudienceLabel(item.scope || item.contentScope || "Unclassified")}</td>
                   <td>
                     <span
                       style={{
@@ -1172,7 +1222,7 @@ const InstituteContentManagement = () => {
           </div>
 
           <div className={commonStyles.formGroup}>
-            <label>Content Type</label>
+            <label>Information type</label>
             <select
               name="type"
               className={commonStyles.formControl}
@@ -1217,7 +1267,7 @@ const InstituteContentManagement = () => {
           </div>
 
           <div className={commonStyles.formGroup}>
-            <label>Content Area</label>
+            <label>Where should visitors see this?</label>
             <select
               className={commonStyles.formControl}
               value={formScope}
@@ -1233,10 +1283,10 @@ const InstituteContentManagement = () => {
               }}
               required
             >
-              <option value="">Select Content Area</option>
+              <option value="">Choose where it appears</option>
               {CONTENT_SCOPES.map((scope) => (
                 <option key={scope} value={scope}>
-                  {scope}
+                  {getAudienceLabel(scope)}
                 </option>
               ))}
             </select>
@@ -1244,15 +1294,15 @@ const InstituteContentManagement = () => {
 
           {normalizeContentType(selectedType) !== MODEL_CONTENT_TYPE && (
             <div className={commonStyles.formGroup}>
-              <label htmlFor="institution-content-status">Publication Status</label>
+              <label htmlFor="institution-content-status">Visibility to visitors</label>
               <select
                 id="institution-content-status"
                 className={commonStyles.formControl}
                 value={formStatus}
                 onChange={(e) => setFormStatus(e.target.value)}
               >
-                <option value="Awaiting Content">Unpublished (Awaiting Content / Draft)</option>
-                <option value="Published">Published</option>
+                <option value="Awaiting Content">Draft (not visible yet)</option>
+                <option value="Published">Published for visitors</option>
               </select>
             </div>
           )}
