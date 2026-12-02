@@ -285,7 +285,7 @@ export default function CollabPage() {
             <div className={styles.modalHeader}>
               <h3>Curator Collaboration Request</h3>
               <p style={{ color: "var(--color-text-muted)", fontSize: "0.9rem", marginTop: "0.5rem" }}>
-                Send your institution and landmark details to start verification. You can attach supporting documents or site photos directly in your email.
+                Send a simple request to verify your role and site. In your email, add easy-to-find proof such as a letter, appointment notice, official website page, or a photo of your authorization.
               </p>
             </div>
 
@@ -360,14 +360,14 @@ export default function CollabPage() {
 
               <div>
                 <label style={{ display: "block", color: "#fff", fontSize: "0.85rem", marginBottom: "0.35rem" }}>
-                  Organization Title
+                  Institution and your role
                 </label>
                 <input
                   type="text"
                   name="organizationTitle"
                   value={proposal.organizationTitle}
                   onChange={handleChange}
-                  placeholder="Your title and cultural institution"
+                  placeholder="e.g., Fort Museum — Curator"
                   required
                   style={inputStyle}
                 />
@@ -405,10 +405,10 @@ export default function CollabPage() {
 
               <div>
                 <label style={{ display: "block", color: "#fff", fontSize: "0.85rem", marginBottom: "0.35rem" }}>
-                  Supporting Proof / Documents
+                  Proof you represent the site
                 </label>
                 <p style={{ color: "var(--color-text-muted)", fontSize: "0.82rem", margin: 0 }}>
-                  Attach proof of your authority to represent the site in the email app, such as an appointment or site authorization letter, an official institution page, or other relevant documentation.
+                  Attach clear, easy-to-read files or photos that show you are allowed to manage the site. Examples include an appointment letter, authorization letter, or official institution page.
                 </p>
               </div>
 

@@ -76,6 +76,7 @@ const InstituteContentManagement = () => {
   const [bulkMessage, setBulkMessage] = useState("");
   const [assigningContent, setAssigningContent] = useState(false);
   const [scopeFilter, setScopeFilter] = useState("All");
+  const [typeFilter, setTypeFilter] = useState("All");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedType, setSelectedType] = useState("");
   const [formScope, setFormScope] = useState("");
@@ -284,7 +285,6 @@ const InstituteContentManagement = () => {
     setModelSpawnPointEnabled(false);
     setModelFile(null);
     setFormCustomData("");
-    setSelectedType("");
     setQuizQuestions([createDefaultQuizQuestion()]);
     setShuffleQuestions(false);
     setShuffleAnswers(false);
@@ -979,6 +979,7 @@ const InstituteContentManagement = () => {
   });
   const filteredContents = activeContents
     .filter((c) => scopeFilter === "All" || getContentScope(c) === scopeFilter)
+    .filter((c) => typeFilter === "All" || normalizeContentType(c.type) === typeFilter)
     .filter((c) => c.title?.toLowerCase().includes(searchTerm.toLowerCase()));
 
   const incompleteCount = activeContents.filter((item) => !isContentReady(item)).length;
@@ -1097,7 +1098,7 @@ const InstituteContentManagement = () => {
 
       {/* CONTROLS */}
       <div className={tableStyles.controls} style={{ marginBottom: "2rem" }}>
-        <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", alignItems: "flex-end" }}>
           <label style={{ display: "grid", gap: 5, color: "#ddd" }}>
             Site
             <select
@@ -1116,7 +1117,9 @@ const InstituteContentManagement = () => {
               ))}
             </select>
           </label>
-          <div role="group" aria-label="Filter content by area" style={{ display: "flex", gap: 6, alignItems: "end", flexWrap: "wrap" }}>
+          <div role="group" aria-label="Filter content by area" style={{ display: "grid", gap: 5, color: "#ddd" }}>
+            <span>Where it appears</span>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {["All", ...CONTENT_SCOPES].map((scope) => (
               <button
                 key={scope}
@@ -1125,20 +1128,41 @@ const InstituteContentManagement = () => {
                 className={scopeFilter === scope ? commonStyles.btnPrimary : commonStyles.btnOutline}
                 onClick={() => setScopeFilter(scope)}
               >
-                {scope === "All" ? "Whole site + visitor stops" : getAudienceLabel(scope)}
+                {scope === "All" ? "All areas" : getAudienceLabel(scope)}
               </button>
             ))}
+            </div>
           </div>
-          <input
-            type="text"
-            className={tableStyles.searchBar}
-            placeholder="Search your items..."
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
+          <label style={{ display: "grid", gap: 5, color: "#ddd" }}>
+            Content type
+            <select
+              className={commonStyles.formControl}
+              aria-label="Filter content by type"
+              value={typeFilter}
+              onChange={(event) => setTypeFilter(event.target.value)}
+              style={{ minWidth: 150 }}
+            >
+              <option value="All">All types</option>
+              {CONTENT_TYPES.map((type) => (
+                <option key={type} value={type}>{type}</option>
+              ))}
+            </select>
+          </label>
+          <label style={{ display: "grid", gap: 5, color: "#ddd" }}>
+            Search
+            <input
+              type="text"
+              className={tableStyles.searchBar}
+              placeholder="Search titles..."
+              onChange={(e) => setSearchTerm(e.target.value)}
+              style={{ width: 220 }}
+            />
+          </label>
           <button
             className={tableStyles.btnAdd}
             onClick={handleOpenCreateModal}
             disabled={!userInstitutionId}
+            style={{ height: 42 }}
           >
             <i className="fa-solid fa-plus"></i> Create information
           </button>
@@ -1146,12 +1170,14 @@ const InstituteContentManagement = () => {
       </div>
 
       <p style={{ color: "#888", marginBottom: "1.5rem" }}>
-        “Whole site” content appears across this site. “One visitor stop” content appears only at the selected stop. Create content and choose its site or stop here, or leave it unassigned and attach it later from the list.
+        Use the filters to find content. <strong style={{ color: "#ccc" }}>Whole site</strong> is seen across the site;
+        <strong style={{ color: "#ccc" }}> One visitor stop</strong> is seen only at that location.
       </p>
 
       {selectedContentIds.length > 0 && (
         <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", marginBottom: "1rem" }}>
-          <span style={{ color: "#ddd" }}>{selectedContentIds.length} selected</span>
+          <span style={{ color: "#ddd" }}>{selectedContentIds.length} item(s) selected</span>
+          <strong style={{ color: "#d4af37" }}>Attach selected items to:</strong>
           <select
             className={commonStyles.formControl}
             aria-label="Choose assignment target"
@@ -1208,7 +1234,7 @@ const InstituteContentManagement = () => {
           <thead>
             <tr>
               <th>
-                <span className="sr-only">Select</span>
+                <span>Attach</span>
               </th>
               <th>Title</th>
               <th>Linked to</th>
@@ -1249,7 +1275,7 @@ const InstituteContentManagement = () => {
                         )
                       }
                     >
-                      {selectedContentIds.includes(item.id) ? "Selected" : "Select"}
+                      {selectedContentIds.includes(item.id) ? "Added to selection" : "Add to selection"}
                     </button>
                     )}
                   </td>

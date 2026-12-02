@@ -1,5 +1,6 @@
 .discussion {
   min-width: 0;
+  width: 100%;
   margin-block: 1rem;
   padding: clamp(.75rem, 3vw, 1.125rem);
   color: #e7e2d7;
@@ -42,7 +43,8 @@
   align-content: start;
   gap: .5rem;
   min-width: 0;
-  max-height: min(22rem, 45vh);
+  min-height: 12rem;
+  max-height: min(34rem, 55vh);
   overflow-y: auto;
   margin: .75rem 0;
   padding: .25rem;

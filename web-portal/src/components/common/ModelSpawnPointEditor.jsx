@@ -21,7 +21,7 @@ const ModelSpawnPointEditor = ({
   const [placementMessage, setPlacementMessage] = useState("");
   const [modelLoad, setModelLoad] = useState(null);
   const [poiId, setPoiId] = useState("");
-  const allowStops = Boolean(onStopsChange && modelUrl);
+  const allowStops = false;
   const selectedPoi = poiOptions.find((poi) => poi.id === poiId);
   const modelStatus = modelLoad?.url === modelUrl ? modelLoad.status : "loading";
   const placementActive = Boolean(!disabled && placement && placement.url === modelUrl &&

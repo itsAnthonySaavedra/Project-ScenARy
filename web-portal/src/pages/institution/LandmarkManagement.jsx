@@ -72,6 +72,7 @@ const LandmarkManagement = () => {
   const [form, setForm] = useState({
     name: "",
     description: "",
+    dayPassPriceCentavos: "",
     imageUrl: "",
     imageStoragePath: "",
     imageFileName: "",
@@ -176,6 +177,10 @@ const LandmarkManagement = () => {
       setForm({
         name: landmark.landmarkName || landmark.institutionName || "",
         description: landmark.info?.description ?? landmark.description ?? "",
+        dayPassPriceCentavos:
+          Number.isSafeInteger(landmark.dayPassPriceCentavos) && landmark.dayPassPriceCentavos >= 0
+            ? String(landmark.dayPassPriceCentavos / 100)
+            : "",
         imageUrl: landmark.imageUrl || "",
         imageStoragePath: landmark.imageStoragePath || "",
         imageFileName: landmark.imageFileName || "",
@@ -196,6 +201,12 @@ const LandmarkManagement = () => {
     const activeLandmark = landmarks.find((item) => item.id === activeLandmarkId);
     if (activeLandmark) selectLandmark(activeLandmark);
   }, [activeLandmarkId, landmarks, selectLandmark, selectedLandmarkId]);
+
+  useEffect(() => {
+    if (!selectedLandmarkId && landmarks.length > 0) {
+      selectLandmark(landmarks[0]);
+    }
+  }, [landmarks, selectedLandmarkId, selectLandmark]);
 
   const selectedLandmark = landmarks.find((item) => item.id === selectedLandmarkId);
   const targetLandmark =
@@ -374,6 +385,13 @@ const LandmarkManagement = () => {
       setPageError("Enter both a landmark name and description.");
       return;
     }
+    if (
+      form.dayPassPriceCentavos !== "" &&
+      (!Number.isFinite(Number(form.dayPassPriceCentavos)) || Number(form.dayPassPriceCentavos) < 0)
+    ) {
+      setPageError("Enter a valid day-pass price in pesos.");
+      return;
+    }
 
     const nextContentIds = selectedContentIds.filter((contentId) =>
       availableContent.some((item) => item.id === contentId),
@@ -423,6 +441,9 @@ const LandmarkManagement = () => {
         landmarkName: name,
         description,
         info: { description },
+        dayPassPriceCentavos: form.dayPassPriceCentavos === ""
+          ? null
+          : Math.round(Number(form.dayPassPriceCentavos) * 100),
         status: formStatus,
         isPublished,
         ...(isPublished ? { publishedAt: serverTimestamp() } : { publishedAt: null }),
@@ -626,20 +647,6 @@ const LandmarkManagement = () => {
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <select
-              aria-label="Landmark publish status"
-              className={commonStyles.formControl}
-              value={currentEffectiveStatus}
-              disabled={!selectedLandmarkId || updatingStatus || saving}
-              onChange={(e) => applyLandmarkPublishStatus(e.target.value)}
-              style={{ minWidth: 210, fontWeight: 600 }}
-            >
-              <option value="Unpublished">Keep as draft (not visible to visitors)</option>
-              <option value="Published" disabled={!savedReadiness.canPublish}>
-                Publish for visitors {savedReadiness.canPublish ? "" : "(finish the setup first)"}
-              </option>
-            </select>
-
             {currentEffectiveStatus === "Published" ? (
               <button
                 type="button"
@@ -661,7 +668,7 @@ const LandmarkManagement = () => {
                     : `Missing: ${savedReadiness.missing.join("; ")}`
                 }
               >
-                {updatingStatus ? "Publishing..." : "Publish site"}
+                {updatingStatus ? "Validating..." : "Validate and publish site"}
               </button>
             )}
           </div>
@@ -669,14 +676,14 @@ const LandmarkManagement = () => {
       )}
 
       <p style={{ color: "#999", margin: "0 0 20px", fontSize: 14 }}>
-        Select a site to review its details, add visitor information, manage visibility, or adjust its map location.
+        Review this site’s details, attach published visitor information, set its day-pass price, and adjust its map location.
       </p>
 
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 420px), 1fr))",
-          gap: 24,
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 460px), 1fr))",
+          gap: 20,
           alignItems: "start",
         }}
       >
@@ -693,62 +700,12 @@ const LandmarkManagement = () => {
           }}
         >
           <h2 style={{ color: "#f3d16f", fontSize: 19, margin: 0 }}>Site details</h2>
-          <label htmlFor="active-landmark-select" style={{ color: "#fff" }}>
-            Switch active site
-          </label>
-          <select
-            id="active-landmark-select"
-            className={commonStyles.formControl}
-            value={selectedLandmarkId}
-            onChange={(e) => {
-              const landmark = landmarks.find((item) => item.id === e.target.value);
-              if (landmark) selectLandmark(landmark);
-              else {
-                setSelectedLandmarkId("");
-                setDraftCoords(null);
-                setFormStatus("Unpublished");
-              }
-            }}
-            required
-          >
-            <option value="">Select a site</option>
-            {landmarks.map((landmark) => (
-              <option key={landmark.id} value={landmark.id}>
-                {landmark.landmarkName || landmark.institutionName} (
-                {landmark.status === "Published" ? "Published" : "Unpublished"})
-              </option>
-            ))}
-          </select>
-
-          <div>
-            <label htmlFor="landmark-status-select" style={{ color: "#fff", display: "block", marginBottom: 6 }}>
-              Visibility
-            </label>
-            <select
-              id="landmark-status-select"
-              className={commonStyles.formControl}
-              value={formStatus}
-              onChange={(e) => {
-                const next = e.target.value;
-                if (next === "Published" && !readiness.canPublish) {
-                  setPageError(
-                    `Cannot set status to Published yet. Missing: ${readiness.missing.join("; ")}.`,
-                  );
-                  return;
-                }
-                setPageError("");
-                setFormStatus(next);
-              }}
-            >
-              <option value="Unpublished">Keep as draft</option>
-              <option value="Published" disabled={!readiness.canPublish}>
-                Publish for visitors {!readiness.canPublish ? `(${readiness.missing.join("; ")})` : ""}
-              </option>
-            </select>
-            <small style={{ display: "block", color: "#888", marginTop: 4 }}>
-              Requires whole-site Information, Quiz, and Fun Fact; an approved Model Creator 3D experience; and at least one published visitor stop with its Information, Quiz, and Fun Fact.
+          {landmarks.length > 1 && (
+            <small style={{ color: "#aaa" }}>
+              Active site: {selectedLandmark?.landmarkName || selectedLandmark?.institutionName || "None"}.
+              Use the site cards below to switch sites.
             </small>
-          </div>
+          )}
 
           <input
             className={commonStyles.formControl}
@@ -765,6 +722,23 @@ const LandmarkManagement = () => {
             onChange={(e) => updateField("description", e.target.value)}
             required
           />
+          <label htmlFor="landmark-day-pass-price" style={{ color: "#fff", display: "grid", gap: 6 }}>
+            Day-pass price (₱)
+            <input
+              id="landmark-day-pass-price"
+              className={commonStyles.formControl}
+              type="number"
+              min="0"
+              step="0.01"
+              inputMode="decimal"
+              placeholder="e.g. 150.00"
+              value={form.dayPassPriceCentavos}
+              onChange={(e) => updateField("dayPassPriceCentavos", e.target.value)}
+            />
+            <small style={{ color: "#888", fontWeight: 400 }}>
+              Optional. Enter the full price for one day in Philippine pesos.
+            </small>
+          </label>
 
           <div style={{ padding: 12, borderRadius: 10, background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)" }}>
             <label htmlFor="landmark-image" style={{ color: "#fff", display: "block", marginBottom: 6 }}>
@@ -973,7 +947,16 @@ const LandmarkManagement = () => {
 
         <div
           className={commonStyles.contentCard}
-          style={{ padding: 20, borderRadius: 14, border: "1px solid #39352c" }}
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            minHeight: 0,
+            width: "100%",
+            boxSizing: "border-box",
+            padding: 20,
+            borderRadius: 14,
+            border: "1px solid #39352c",
+          }}
         >
           <h2 style={{ color: "#f3d16f", fontSize: 19, marginTop: 0, marginBottom: 6 }}>
             Site and visitor stop summary
@@ -989,15 +972,15 @@ const LandmarkManagement = () => {
           {!targetLandmark ? (
             <p style={{ color: "#888", fontSize: 13 }}>No site available yet.</p>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <div style={{ display: "grid", gap: 12 }}>
               <div
                 style={{
                   display: "grid",
                   gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-                  gap: 10,
+                  gap: 8,
                 }}
               >
-                <div style={{ padding: 12, borderRadius: 10, background: "#141210", border: "1px solid #2e2a24" }}>
+                <div style={{ padding: 9, borderRadius: 8, background: "#141210", border: "1px solid #2e2a24" }}>
                   <div style={{ fontSize: 11, color: "#a8a29e" }}>Visitor stops</div>
                   <div style={{ fontSize: 20, fontWeight: 700, color: "#f3d16f", marginTop: 4 }}>
                     {landmarkPois.length}
@@ -1017,7 +1000,7 @@ const LandmarkManagement = () => {
                 </div>
               </div>
 
-              <div style={{ padding: 14, borderRadius: 10, background: "#141210", border: "1px solid #2e2a24" }}>
+              <div style={{ padding: 10, borderRadius: 8, background: "#141210", border: "1px solid #2e2a24" }}>
                 <h3 style={{ color: "#fff", fontSize: 14, margin: "0 0 8px" }}>
                   Visitor stops at this site ({landmarkPois.length})
                 </h3>
@@ -1045,7 +1028,7 @@ const LandmarkManagement = () => {
                 )}
               </div>
 
-              <div style={{ padding: 14, borderRadius: 10, background: "#141210", border: "1px solid #2e2a24" }}>
+              <div style={{ padding: 10, borderRadius: 8, background: "#141210", border: "1px solid #2e2a24" }}>
                 <h3 style={{ color: "#fff", fontSize: 14, margin: "0 0 8px" }}>
                   Whole-site information ({linkedContentItems.length})
                 </h3>
@@ -1054,7 +1037,7 @@ const LandmarkManagement = () => {
                     No information is linked to this site yet. Choose the whole-site items above and save.
                   </p>
                 ) : (
-                  <ul style={{ margin: 0, paddingLeft: 18, color: "#d6d3d1", fontSize: 13, lineHeight: 1.65 }}>
+                  <ul style={{ margin: 0, paddingLeft: 18, color: "#d6d3d1", fontSize: 13, lineHeight: 1.6 }}>
                     {linkedContentItems.map((item) => {
                       const isPub = item.status === "Published";
                       return (
@@ -1084,14 +1067,14 @@ const LandmarkManagement = () => {
       <div
         style={{
           marginTop: 24,
-          padding: 18,
+          padding: 20,
           background: "#1a1714",
           borderRadius: 12,
           border: "1px solid #39352c",
         }}
       >
         <h3 style={{ color: "#f3d16f", marginTop: 0, marginBottom: 12 }}>Active Landmark</h3>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: 16 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16 }}>
           {visibleLandmarks.map((landmark) => {
             const isSelected = selectedLandmarkId === landmark.id;
             const isPub = landmark.status === "Published";
@@ -1133,7 +1116,7 @@ const LandmarkManagement = () => {
                   {landmark.contentIds?.length || 0} content items linked
                 </div>
                 {isSelected && (
-                  <div onClick={(e) => e.stopPropagation()} style={{ marginTop: 10 }}>
+                  <div onClick={(e) => e.stopPropagation()} style={{ marginTop: 12, width: "100%" }}>
                     <LandmarkDiscussion
                       institutionId={institutionId}
                       landmarkId={landmark.id}

@@ -184,11 +184,15 @@ const MapSystem = () => {
         lat: parseFloat(tempCoords.lat),
         lng: parseFloat(tempCoords.lng),
         createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
         institutionId: instId,
         institutionName: instName,
         landmarkName: trimmedLandmarkName,
         description: trimmedDescription,
         info: { description: trimmedDescription },
+        status: "Unpublished",
+        isPublished: false,
+        publishedAt: null,
         ...(uploadedImage
           ? {
               imageUrl: uploadedImage.url,

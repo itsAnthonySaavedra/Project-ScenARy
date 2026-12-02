@@ -201,6 +201,21 @@ const POIManagement = ({ adminMode = false }) => {
     }
   }, [activeLandmarkId, adminMode, form.landmarkId, loading, pois, resetForm, selectedPoiId]);
 
+  useEffect(() => {
+    if (adminMode || loading) return;
+    const activeLandmark = landmarks.find((landmark) => landmark.id === activeLandmarkId)
+      || (landmarks.length === 1 ? landmarks[0] : null);
+    if (!activeLandmark) return;
+    setForm((current) => {
+      if (current.landmarkId === activeLandmark.id) return current;
+      return {
+        ...current,
+        landmarkId: activeLandmark.id,
+        qrCode: activeLandmark.poiQrCode || "",
+      };
+    });
+  }, [activeLandmarkId, adminMode, landmarks, loading]);
+
   const selectInstitution = async (id) => {
     setInstitutionId(id);
     setSelectedPoiId(null);
@@ -726,23 +741,21 @@ const POIManagement = ({ adminMode = false }) => {
         {!adminMode && (
           <form onSubmit={savePoi} className={commonStyles.contentCard} style={{ display: "flex", flexDirection: "column", gap: 12, padding: 22, border: "1px solid #39352c", borderRadius: 14 }}>
             <h2 style={{ color: "#f3d16f", fontSize: 19, margin: 0 }}>{selectedPoiId ? "Edit visitor stop" : "Add visitor stop"}</h2>
-            <select
-              className={commonStyles.formControl}
-              value={form.landmarkId}
-              onChange={(e) => {
-                const selectedLandmark = landmarks.find((landmark) => landmark.id === e.target.value);
-                updateField("landmarkId", e.target.value);
-                updateField("qrCode", selectedLandmark?.poiQrCode || "");
+            <div
+              style={{
+                padding: "10px 12px",
+                borderRadius: 8,
+                border: "1px solid rgba(212,175,55,.35)",
+                background: "rgba(212,175,55,.07)",
+                color: "#eee",
               }}
-              required
             >
-              <option value="">Choose site</option>
-              {visibleLandmarks.map((landmark) => (
-                <option key={landmark.id} value={landmark.id}>
-                  {landmark.landmarkName || landmark.institutionName}
-                </option>
-              ))}
-            </select>
+              <small style={{ display: "block", color: "#aaa", marginBottom: 2 }}>Selected site</small>
+              <strong>{activeLandmark?.landmarkName || activeLandmark?.institutionName || "Current site"}</strong>
+              <small style={{ display: "block", color: "#aaa", marginTop: 4 }}>
+                This visitor stop is locked to the active site.
+              </small>
+            </div>
             <section
               aria-label="Required site QR code"
               style={{
@@ -813,6 +826,23 @@ const POIManagement = ({ adminMode = false }) => {
                 </small>
               )}
             </section>
+            {hasSiteQr && (
+              <div
+                role="status"
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: 8,
+                  border: "1px solid rgba(74,222,128,.35)",
+                  background: "rgba(74,222,128,.07)",
+                  color: "#86efac",
+                }}
+              >
+                <strong>Step 2: Complete the visitor stop below</strong>
+                <small style={{ display: "block", marginTop: 3, color: "#aaa" }}>
+                  The stop is attached to this site automatically.
+                </small>
+              </div>
+            )}
             <fieldset
               disabled={!hasSiteQr}
               style={{

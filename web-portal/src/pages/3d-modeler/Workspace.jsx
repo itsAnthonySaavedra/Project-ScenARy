@@ -605,8 +605,8 @@ const ModelerWorkspace = () => {
           </li>
           <li>
             The Model Creator selects the institution and landmark, uploads the GLB, and checks the preview.
-            To link a point of interest (POI), choose it, select <strong>Add VR stop</strong>, and click where visitors
-            should approach it. Use <strong>Place spawn</strong> to choose where visitors start.
+            Use <strong>Place spawn</strong> to choose where visitors start. POI positions are managed separately
+            and are no longer placed inside the model designer.
           </li>
           <li>
             Submit the tour for the <strong>Curator</strong> to review and publish. In ScenARy Mobile, walk up
