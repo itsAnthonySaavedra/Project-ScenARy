@@ -2,8 +2,7 @@ export const getPoiPublishBlockers = ({
   readiness,
   contentIds,
   contents,
-  hasLocationImage,
-  hasPlaqueImage,
+  hasReferenceImage,
   hasSiteQr,
   markerWidthMeters,
 }) => {
@@ -20,8 +19,7 @@ export const getPoiPublishBlockers = ({
   if (unpublishedItems.length > 0) {
     blockers.push(`Publish these items first: ${unpublishedItems.map((item) => item.title || item.type).join(", ")}.`);
   }
-  if (!hasLocationImage) blockers.push("Add a photo that helps visitors recognize this stop.");
-  if (!hasPlaqueImage) blockers.push("Add a clear photo of the plaque or sign visitors will scan.");
+  if (!hasReferenceImage) blockers.push("Add one clear reference photo showing the stop and its plaque or sign.");
   if (!hasSiteQr) blockers.push("Generate the site QR code before saving this stop.");
   if (!Number.isFinite(Number(markerWidthMeters)) || Number(markerWidthMeters) <= 0) {
     blockers.push("Enter the plaque or sign’s real width in metres.");

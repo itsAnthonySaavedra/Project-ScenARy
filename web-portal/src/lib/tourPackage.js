@@ -129,7 +129,7 @@ export function readTourManifest(raw) {
   const landmarkId = raw?.landmarkId ?? "";
   if (raw?.version !== 2 || (landmarkId !== "" && !isTourDocumentId(landmarkId)) ||
     !Array.isArray(raw.exhibits) || raw.exhibits.length < 1 || raw.exhibits.length > MAX_TOUR_STOPS) {
-    throw new Error(`A version 2 ScenARy tour must have 1 to ${MAX_TOUR_STOPS} trigger links.`);
+    throw new Error(`A version 2 tour package must have 1 to ${MAX_TOUR_STOPS} trigger links.`);
   }
   const names = new Set();
   const exhibits = raw.exhibits.map((stop, index) => {

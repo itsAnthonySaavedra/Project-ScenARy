@@ -1,5 +1,5 @@
 import { getContentScope } from "./contentScope.js";
-import { isContentReady, isPoiPublished } from "./contentQuality.js";
+import { isContentReady, isPoiReadyForFloorPlan } from "./contentQuality.js";
 import { MODEL_CONTENT_TYPE, normalizeContentType } from "./contentTypes.js";
 
 const REQUIRED_AR_TYPES = ["Information", "Fun Fact", "Quiz"];
@@ -35,29 +35,11 @@ const hasRequiredPublishedTypes = (items) => {
 };
 
 const hasCompletePoi = (landmark, pois, contents) =>
-  pois.some((poi) => {
-    if (
-      poi.institutionId !== landmark.institutionId ||
-      poi.landmarkId !== landmark.id ||
-      !isPoiPublished(poi) ||
-      !(typeof poi.imageUrl === "string" && poi.imageUrl.trim()) ||
-      !(typeof poi.markerImageUrl === "string" && poi.markerImageUrl.trim()) ||
-      !Number.isFinite(Number(poi.markerWidthMeters)) ||
-      Number(poi.markerWidthMeters) <= 0
-    ) {
-      return false;
-    }
-
-    const poiContent = (Array.isArray(poi.contentIds) ? poi.contentIds : [])
-      .map((id) => contents.find((item) => item.id === id))
-      .filter(
-        (item) =>
-          item &&
-          item.institutionId === landmark.institutionId &&
-          getContentScope(item) === "POI",
-      );
-    return hasRequiredPublishedTypes(poiContent);
-  });
+  pois.some((poi) =>
+    poi.institutionId === landmark.institutionId &&
+    poi.landmarkId === landmark.id &&
+    isPoiReadyForFloorPlan(poi, contents),
+  );
 
 const hasLandmarkBasics = (landmark) =>
   Boolean(
@@ -105,7 +87,8 @@ export const getLandmarkOnboardingStatus = ({
           poi.institutionId === landmark.institutionId &&
           poi.landmarkId === landmark.id &&
           poi.floorPlanLandmarkId === landmark.id &&
-          hasFloorPlanPosition(poi.floorPlanPosition),
+          hasFloorPlanPosition(poi.floorPlanPosition) &&
+          isPoiReadyForFloorPlan(poi, contents),
       ),
     vrModel: hasApprovedVrModel(landmark, contents),
     published: hasPublishedLandmark(landmark),
@@ -116,7 +99,7 @@ export const getLandmarkOnboardingStatus = ({
     { key: "landmarkContent", title: "Publish information for the whole site", path: "/institution/content" },
     { key: "poi", title: "Publish a visitor stop", path: "/institution/pois" },
     { key: "floorPlan", title: "Upload a site map and place a visitor stop", path: "/institution/floor-plan" },
-    { key: "vrModel", title: "Review and approve the Designer’s 3D experience", path: "/institution/content" },
+    { key: "vrModel", title: "Review and approve the Model Creator’s 3D experience", path: "/institution/content" },
     { key: "published", title: "Publish the completed site", path: "/institution/landmarks" },
   ];
   const stepIndex = steps.findIndex((step) => !checks[step.key]);

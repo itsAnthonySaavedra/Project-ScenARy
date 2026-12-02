@@ -178,7 +178,7 @@ const Sidebar: React.FC<SidebarProps> = ({ role: initialRole }) => {
     {
       path: "/institution/content",
       icon: "fa-folder-open",
-      label: "Visitor Information",
+      label: "Information Management",
     },
     { path: "/institution/landmarks", icon: "fa-landmark", label: "Site Details" },
     { path: "/institution/pois", icon: "fa-location-dot", label: "Visitor Stops" },
@@ -192,7 +192,7 @@ const Sidebar: React.FC<SidebarProps> = ({ role: initialRole }) => {
   ];
 
   const modelerLinks = [
-    { path: "/3d-modeler", icon: "fa-cube", label: "Design Workspace" },
+    { path: "/3d-modeler", icon: "fa-cube", label: "Model Creator Workspace" },
   ];
   const links = role === "3d-modeler"
     ? modelerLinks
@@ -214,7 +214,7 @@ const Sidebar: React.FC<SidebarProps> = ({ role: initialRole }) => {
               : role === "admin"
                 ? "Admin"
                 : role === "3d-modeler"
-                  ? "Designer"
+                  ? "Model Creator"
                   : "Curator"}
           </span>
         </div>

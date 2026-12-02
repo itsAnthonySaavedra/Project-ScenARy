@@ -20,7 +20,7 @@ const formatMessageTime = (message) => {
 };
 
 const roleLabels = new Map([
-  ["3d-modeler", "Designer"],
+  ["3d-modeler", "Model Creator"],
   ["curator", "Curator"],
   ["institution", "Curator"],
 ]);
@@ -40,6 +40,7 @@ const DiscussionTimeline = memo(function DiscussionTimeline({ thread, timelineRe
       )}
       {thread.messages.map((message) => {
         const url = discussionAttachmentUrl(message.attachment?.url);
+        const attachmentType = message.attachment?.fileType || "";
         return (
           <article className={styles.message} key={message.id}>
             <div className={styles.messageHeader}>
@@ -47,9 +48,30 @@ const DiscussionTimeline = memo(function DiscussionTimeline({ thread, timelineRe
               <small>{formatMessageTime(message)}</small>
             </div>
             {message.text && <p>{message.text}</p>}
-            {url && <a href={url} target="_blank" rel="noopener noreferrer">
-              {message.attachment.name || "Open attachment"}
-            </a>}
+            {url && attachmentType.startsWith("image/") && (
+              <a href={url} target="_blank" rel="noopener noreferrer">
+                <img
+                  src={url}
+                  alt={message.attachment.name || "Discussion attachment"}
+                  style={{ display: "block", maxWidth: "100%", maxHeight: 360, marginTop: 8, borderRadius: 6 }}
+                />
+              </a>
+            )}
+            {url && attachmentType.startsWith("video/") && (
+              <video
+                src={url}
+                controls
+                preload="metadata"
+                style={{ display: "block", width: "100%", maxWidth: 560, maxHeight: 360, marginTop: 8 }}
+              >
+                Your browser cannot play this video.
+              </video>
+            )}
+            {url && !attachmentType.startsWith("image/") && !attachmentType.startsWith("video/") && (
+              <a href={url} target="_blank" rel="noopener noreferrer">
+                {message.attachment.name || "Open attachment"}
+              </a>
+            )}
           </article>
         );
       })}
@@ -209,7 +231,7 @@ function LandmarkDiscussionThread({ institutionId, landmarkId, landmarkName, sus
     <section className={styles.discussion} aria-labelledby={headingId}>
       <div className={styles.header}>
         <div className={styles.heading}>
-          <h3 id={headingId}>Designer–Curator discussion</h3>
+          <h3 id={headingId}>Model Creator–Curator discussion</h3>
           {landmarkName && <p>{landmarkName}</p>}
         </div>
         <button
@@ -258,7 +280,7 @@ function LandmarkDiscussionThread({ institutionId, landmarkId, landmarkName, sus
               </div>}
               <div className={styles.actions}>
                 <label className={styles.attach}>
-                  Attach file
+                  Attach file, image, or video
                   <input
                     type="file"
                     aria-label="Attach a file"
@@ -279,7 +301,7 @@ function LandmarkDiscussionThread({ institutionId, landmarkId, landmarkName, sus
                   {sending ? "Sending…" : "Send message"}
                 </button>
               </div>
-              <small id={attachmentHintId} className={styles.muted}>PNG, JPG, WebP, or PDF. Up to 10 MB.</small>
+              <small id={attachmentHintId} className={styles.muted}>PNG, JPG, WebP, PDF, MP4, WebM, or MOV. Up to 10 MB.</small>
               {sending && <p role="status" className={styles.muted}>
                 {file && uploadPercent !== null && uploadPercent < 100
                   ? `Uploading attachment. ${Math.floor(uploadPercent)}%.`

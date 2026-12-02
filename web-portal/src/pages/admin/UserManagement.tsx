@@ -14,9 +14,7 @@ import {
   addDoc,
   serverTimestamp,
   onSnapshot,
-  Timestamp,
   deleteField,
-  writeBatch,
 } from "firebase/firestore";
 import { initializeApp } from "firebase/app";
 import {
@@ -40,6 +38,8 @@ interface UserType {
   status: "Active" | "Deactivated" | "Inactive" | "Banned";
   institutionId?: string | null;
   institutionIds?: string[];
+  firstName?: string;
+  lastName?: string;
   canPreviewUnpublishedSite?: boolean;
   createdAt?: unknown;
   mustChangePassword?: boolean;
@@ -54,56 +54,21 @@ interface Institution {
   curator?: string;
   joined?: string;
   isActive?: boolean;
-  requiresPaidAccess?: boolean;
-  dayPassPriceCentavos?: number | null;
 }
 
-interface SiteAccessRecord {
-  status?: string;
-  durationMs?: number;
-  expiresAt?: { toDate?: () => Date };
-}
+const getUserDisplayName = (user: Pick<UserType, "firstName" | "lastName" | "name">) =>
+  [user.firstName, user.lastName].map((part) => part?.trim()).filter(Boolean).join(" ") ||
+  user.name?.trim() ||
+  "";
 
-interface SiteAccessRevenueRecord {
-  amountCentavos?: number;
-  currency?: string;
-}
-
-const DEFAULT_SITE_ACCESS_DURATION_MS = 24 * 60 * 60 * 1000;
-const SITE_ACCESS_TEST_DURATION_MS = 60 * 1000;
-
-const formatAccessDuration = (durationMs: number) => {
-  const units = [
-    { milliseconds: 24 * 60 * 60 * 1000, label: "day" },
-    { milliseconds: 60 * 60 * 1000, label: "hour" },
-    { milliseconds: 60 * 1000, label: "minute" },
-    { milliseconds: 1000, label: "second" },
-    { milliseconds: 1, label: "millisecond" },
-  ];
-  const unit = units.find(({ milliseconds }) =>
-    durationMs >= milliseconds && durationMs % milliseconds === 0,
-  ) || units[units.length - 1];
-  const amount = durationMs / unit.milliseconds;
-  return `${amount} ${unit.label}${amount === 1 ? "" : "s"}`;
+const getLegacyNameParts = (user: Pick<UserType, "firstName" | "lastName" | "name">) => {
+  const legacyParts = (user.name || "").trim().split(/\s+/).filter(Boolean);
+  const legacyFirstName = legacyParts.shift() || "";
+  return {
+    firstName: user.firstName || legacyFirstName,
+    lastName: user.lastName || legacyParts.join(" "),
+  };
 };
-
-const siteAccessDurationOptions = [
-  {
-    durationMs: SITE_ACCESS_TEST_DURATION_MS,
-    label: `Test pass for ${formatAccessDuration(SITE_ACCESS_TEST_DURATION_MS)} (no revenue)`,
-  },
-  { durationMs: DEFAULT_SITE_ACCESS_DURATION_MS, label: "Paid for 24 hours" },
-];
-
-const isSiteAccessPaid = (record: SiteAccessRecord | undefined, now: number) =>
-  record?.status === "paid" &&
-  (record.expiresAt?.toDate?.().getTime() ?? 0) > now;
-
-const formatPhp = (amountCentavos: number) =>
-  new Intl.NumberFormat("en-PH", {
-    style: "currency",
-    currency: "PHP",
-  }).format(amountCentavos / 100);
 
 const generateTemporaryPassword = () => {
   const characters =
@@ -187,17 +152,6 @@ const UserManagement: React.FC = () => {
   const [savingInstitution, setSavingInstitution] = useState(false);
   const [pageLoadError, setPageLoadError] = useState("");
   const [readinessLoadError, setReadinessLoadError] = useState("");
-  const [accessSiteId, setAccessSiteId] = useState("");
-  const [siteAccessByUser, setSiteAccessByUser] = useState<Record<string, SiteAccessRecord>>({});
-  const [siteAccessLoading, setSiteAccessLoading] = useState(false);
-  const [siteAccessSavingUserId, setSiteAccessSavingUserId] = useState("");
-  const [siteAccessError, setSiteAccessError] = useState("");
-  const [siteAccessNow, setSiteAccessNow] = useState(() => Date.now());
-  const [siteAccessRevenueCentavos, setSiteAccessRevenueCentavos] = useState(0);
-  const [siteAccessRevenueCount, setSiteAccessRevenueCount] = useState(0);
-  const [siteAccessRevenueLoading, setSiteAccessRevenueLoading] = useState(false);
-  const [siteAccessRevenueError, setSiteAccessRevenueError] = useState("");
-  const accessSite = institutions.find((institution) => institution.id === accessSiteId);
 
   /* =====================
      LOAD DATA
@@ -222,10 +176,6 @@ const UserManagement: React.FC = () => {
         curator: d.data().curator || "",
         joined: d.data().joined || "",
         isActive: d.data().isActive !== false,
-        requiresPaidAccess: d.data().requiresPaidAccess === true,
-        dayPassPriceCentavos: Number.isSafeInteger(d.data().dayPassPriceCentavos)
-          ? d.data().dayPassPriceCentavos
-          : null,
       })),
     );
   };
@@ -253,103 +203,6 @@ const UserManagement: React.FC = () => {
     );
   }, []);
 
-  useEffect(() => {
-    if (!accessSiteId && institutions.length > 0) {
-      setAccessSiteId(institutions[0].id);
-    }
-  }, [accessSiteId, institutions]);
-
-  useEffect(() => {
-    if (!accessSiteId) {
-      setSiteAccessByUser({});
-      return undefined;
-    }
-
-    setSiteAccessLoading(true);
-    setSiteAccessError("");
-
-    return onSnapshot(
-      collection(db, "siteAccess", accessSiteId, "users"),
-      (snapshot) => {
-        setSiteAccessByUser(
-          Object.fromEntries(
-            snapshot.docs.map((accessDoc) => [accessDoc.id, accessDoc.data()]),
-          ),
-        );
-        setSiteAccessLoading(false);
-        setSiteAccessError("");
-      },
-      (error) => {
-        console.error("Unable to load site access statuses:", error);
-        setSiteAccessError(
-          getFirebaseErrorMessage(error, "Unable to load site access statuses."),
-        );
-        setSiteAccessLoading(false);
-      },
-    );
-  }, [accessSiteId]);
-
-  useEffect(() => {
-    const nextExpiry = Object.values(siteAccessByUser)
-      .filter((record) => record.status === "paid")
-      .map((record) => record.expiresAt?.toDate?.().getTime())
-      .filter((expiresAt): expiresAt is number =>
-        Number.isFinite(expiresAt) && expiresAt > siteAccessNow,
-      )
-      .sort((first, second) => first - second)[0];
-
-    if (nextExpiry === undefined) return undefined;
-    const timer = window.setTimeout(
-      () => setSiteAccessNow(Date.now()),
-      nextExpiry - siteAccessNow,
-    );
-    return () => window.clearTimeout(timer);
-  }, [siteAccessByUser, siteAccessNow]);
-
-  useEffect(() => {
-    if (!accessSiteId) {
-      setSiteAccessRevenueCentavos(0);
-      setSiteAccessRevenueCount(0);
-      setSiteAccessRevenueLoading(false);
-      setSiteAccessRevenueError("");
-      return undefined;
-    }
-
-    setSiteAccessRevenueLoading(true);
-    setSiteAccessRevenueCentavos(0);
-    setSiteAccessRevenueCount(0);
-    setSiteAccessRevenueError("");
-
-    return onSnapshot(
-      collection(db, "siteAccess", accessSiteId, "transactions"),
-      (snapshot) => {
-        const validRecords = snapshot.docs
-          .map((transaction) => transaction.data() as SiteAccessRevenueRecord)
-          .filter(
-            (transaction) =>
-              transaction.currency === "PHP" &&
-              Number.isSafeInteger(transaction.amountCentavos) &&
-              (transaction.amountCentavos || 0) >= 0,
-          );
-        setSiteAccessRevenueCentavos(
-          validRecords.reduce(
-            (total, transaction) => total + (transaction.amountCentavos || 0),
-            0,
-          ),
-        );
-        setSiteAccessRevenueCount(validRecords.length);
-        setSiteAccessRevenueLoading(false);
-      },
-      (error) => {
-        console.error("Unable to load site access revenue records:", error);
-        setSiteAccessRevenueError(
-          getFirebaseErrorMessage(error, "Unable to load site access revenue."),
-        );
-        setSiteAccessRevenueLoading(false);
-      },
-    );
-  }, [accessSiteId]);
-
   /* =====================
      ACTIONS
   ===================== */
@@ -360,7 +213,7 @@ const UserManagement: React.FC = () => {
     }
     const isActive = user.status === "Active";
     const nextStatus = isActive ? "Deactivated" : "Active";
-    if (!window.confirm(`${isActive ? "Deactivate" : "Reactivate"} ${user.name}?`))
+    if (!window.confirm(`${isActive ? "Deactivate" : "Reactivate"} ${getUserDisplayName(user)}?`))
       return;
     try {
       await updateDoc(doc(db, "users", user.id), { status: nextStatus });
@@ -450,27 +303,12 @@ const UserManagement: React.FC = () => {
   const handleInstSave = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = e.target as any;
-    const rawDayPassPrice = String(form.dayPassPrice.value).trim();
-    const dayPassPrice = rawDayPassPrice === "" ? null : Number(rawDayPassPrice);
-    if (
-      dayPassPrice !== null &&
-      (!Number.isFinite(dayPassPrice) ||
-        dayPassPrice < 0 ||
-        !/^\d+(\.\d{1,2})?$/.test(rawDayPassPrice) ||
-        !Number.isSafeInteger(Math.round(dayPassPrice * 100)))
-    ) {
-      setInstitutionFormError("Enter a valid day-pass price with up to two decimal places.");
-      return;
-    }
 
     const data = {
       name: form.name.value.trim(),
       location: form.location.value.trim(),
       curator: form.curator.value.trim(),
       joined: currentInst?.joined || new Date().toISOString().split("T")[0],
-      requiresPaidAccess: form.requiresPaidAccess.checked,
-      dayPassPriceCentavos:
-        dayPassPrice === null ? null : Math.round(dayPassPrice * 100),
     };
 
     if (!data.name || !data.location || !data.curator) {
@@ -513,6 +351,7 @@ const UserManagement: React.FC = () => {
     let createdAccountEmail = "";
 
     if (isNewInstitution && institutionId && accountEmail) {
+      const curatorName = getLegacyNameParts({ name: data.curator });
       let createdAuthUser: Awaited<ReturnType<typeof createUserWithEmailAndPassword>>["user"] | null = null;
       try {
         const tempPassword = generateTemporaryPassword();
@@ -526,6 +365,8 @@ const UserManagement: React.FC = () => {
         try {
           await setDoc(doc(db, "users", cred.user.uid), {
             name: data.curator,
+            firstName: curatorName.firstName,
+            lastName: curatorName.lastName,
             email: accountEmail,
             role: "curator",
             institutionId,
@@ -553,6 +394,8 @@ const UserManagement: React.FC = () => {
           {
             id: cred.user.uid,
             name: data.curator,
+            firstName: curatorName.firstName,
+            lastName: curatorName.lastName,
             email: accountEmail,
             role: "curator",
             institutionId,
@@ -702,13 +545,16 @@ const UserManagement: React.FC = () => {
     e.preventDefault();
     setUserFormError("");
     const form = e.target as typeof e.target & {
-      name: { value: string };
+      firstName: { value: string };
+      lastName: { value: string };
       email: { value: string };
       role: { value: UserAssignmentRole };
       institutionId?: { value: string };
     };
 
-    const name = form.name.value.trim();
+    const firstName = form.firstName.value.trim();
+    const lastName = form.lastName.value.trim();
+    const name = [firstName, lastName].filter(Boolean).join(" ");
     const email = form.email.value.trim();
     const role = form.role.value as UserAssignmentRole;
     const isSuperAdmin = currentRole === "superadmin";
@@ -723,6 +569,10 @@ const UserManagement: React.FC = () => {
     const primaryInstitutionId = normalizedInstitutionIds[0] || null;
     const canPreviewUnpublishedSite = role === "curator" || role === "3d-modeler";
 
+    if (!firstName || !lastName) {
+      setUserFormError("Enter both a first name and a last name.");
+      return;
+    }
     if (role === "superadmin" && !isSuperAdmin) {
       setUserFormError("Only a super admin can assign or modify the superadmin role.");
       return;
@@ -740,7 +590,7 @@ const UserManagement: React.FC = () => {
       return;
     }
     if (role === "3d-modeler" && normalizedInstitutionIds.length === 0) {
-      setUserFormError("Select at least one institution for this Designer account.");
+      setUserFormError("Select at least one institution for this Model Creator account.");
       return;
     }
     setLoading(true);
@@ -749,6 +599,8 @@ const UserManagement: React.FC = () => {
       if (currentUser) {
         const updatePayload: Record<string, unknown> = {
           name,
+          firstName,
+          lastName,
           email,
           role,
           institutionId: primaryInstitutionId,
@@ -771,6 +623,8 @@ const UserManagement: React.FC = () => {
               ? {
                   ...u,
                   name,
+                  firstName,
+                  lastName,
                   email,
                   role,
                   institutionId: primaryInstitutionId,
@@ -816,6 +670,8 @@ const UserManagement: React.FC = () => {
 
         const newUserDoc: Record<string, unknown> = {
           name,
+          firstName,
+          lastName,
           email,
           role,
           institutionId: primaryInstitutionId,
@@ -916,126 +772,13 @@ const UserManagement: React.FC = () => {
     }
   };
 
-  const handleSiteAccessStatusChange = async (
-    user: UserType,
-    durationMs: number | null,
-  ) => {
-    const site = accessSite;
-    if (user.role !== "user" || !site?.requiresPaidAccess) return;
-    const dayPassPriceCentavos =
-      typeof site.dayPassPriceCentavos === "number" &&
-      Number.isSafeInteger(site.dayPassPriceCentavos)
-        ? site.dayPassPriceCentavos
-        : null;
-    if (
-      durationMs === DEFAULT_SITE_ACCESS_DURATION_MS &&
-      dayPassPriceCentavos === null
-    ) {
-      setSiteAccessError("Set this institution's day-pass price before granting a day pass.");
-      return;
-    }
-
-    setSiteAccessSavingUserId(user.id);
-    setSiteAccessError("");
-    const status = durationMs === null ? "inactive" : "paid";
-    const expiresAt = durationMs === null
-      ? null
-      : Timestamp.fromDate(new Date(Date.now() + durationMs));
-
-    try {
-      try {
-        const batch = writeBatch(db);
-        batch.set(
-          doc(db, "siteAccess", site.id, "users", user.id),
-          {
-            userId: user.id,
-            institutionId: site.id,
-            status,
-            demo: true,
-            updatedAt: serverTimestamp(),
-            updatedBy: authUser?.uid,
-            ...(durationMs === null
-              ? { expiresAt: deleteField(), durationMs: deleteField() }
-              : {
-                  paidAt: serverTimestamp(),
-                  expiresAt,
-                  durationMs,
-                  expiredAt: deleteField(),
-                }),
-          },
-          { merge: true },
-        );
-        if (
-          durationMs === DEFAULT_SITE_ACCESS_DURATION_MS &&
-          dayPassPriceCentavos !== null
-        ) {
-          batch.set(doc(collection(db, "siteAccess", site.id, "transactions")), {
-            institutionId: site.id,
-            userId: user.id,
-            type: "admin_day_pass",
-            source: "admin",
-            amountCentavos: dayPassPriceCentavos,
-            currency: "PHP",
-            durationMs,
-            createdAt: serverTimestamp(),
-            createdBy: authUser?.uid || null,
-          });
-        }
-        await batch.commit();
-        setSiteAccessByUser((current) => ({
-          ...current,
-          [user.id]: {
-            ...current[user.id],
-            userId: user.id,
-            institutionId: site.id,
-            status,
-            ...(durationMs === null
-              ? { expiresAt: undefined, durationMs: undefined }
-              : { expiresAt, durationMs }),
-          },
-        }));
-      } catch (error) {
-        console.error("Unable to update user site access:", error);
-        setSiteAccessError(
-          getFirebaseErrorMessage(error, "Unable to update this user's site access."),
-        );
-        return;
-      }
-
-      await writeAuditLog({
-        actorId: authUser?.uid,
-        actorRole: currentRole,
-        action: `site-access.${status === "paid" ? "demo-pass-granted" : "pass-revoked"}`,
-        entityType: "site-access",
-        entityId: `${site.id}/${user.id}`,
-        metadata: {
-          institutionId: site.id,
-          status,
-          expiresAt,
-          durationMs,
-          ...(durationMs === DEFAULT_SITE_ACCESS_DURATION_MS
-            ? {
-                amountCentavos: dayPassPriceCentavos,
-                currency: "PHP",
-              }
-            : {}),
-        },
-      });
-    } catch (auditError) {
-      console.error("Site access was updated, but its audit record could not be written:", auditError);
-      setSiteAccessError("Site access was updated, but its activity record could not be written.");
-    } finally {
-      setSiteAccessSavingUserId("");
-    }
-  };
-
   /* =====================
      FILTER
   ===================== */
   const filteredUsers = users.filter(
     (u) =>
-      u.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      u.email.toLowerCase().includes(searchTerm.toLowerCase()),
+      getUserDisplayName(u).toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (u.email || "").toLowerCase().includes(searchTerm.toLowerCase()),
   );
 
   const filteredInstitutions = institutions.filter((inst) =>
@@ -1091,11 +834,6 @@ const UserManagement: React.FC = () => {
 
       {activeTab === "users" ? (
         <>
-          {siteAccessError && (
-            <div role="alert" style={{ color: "#fca5a5", marginBottom: "1rem" }}>
-              {siteAccessError}
-            </div>
-          )}
           <div className={tableStyles.controls}>
             <input
               type="text"
@@ -1104,53 +842,6 @@ const UserManagement: React.FC = () => {
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
-            <select
-              className={commonStyles.formControl}
-              aria-label="Site for phone-user access status"
-              value={accessSiteId}
-              onChange={(event) => setAccessSiteId(event.target.value)}
-              style={{ maxWidth: "280px" }}
-            >
-              {institutions.length === 0 && (
-                <option value="">No sites available</option>
-              )}
-              {institutions.map((institution) => (
-                <option key={institution.id} value={institution.id}>
-                  {institution.name}
-                </option>
-              ))}
-            </select>
-            <div
-              role="status"
-              style={{
-                color: "#ddd",
-                padding: "0.5rem 0.75rem",
-                border: "1px solid rgba(255,255,255,.15)",
-                borderRadius: 6,
-                minWidth: 250,
-              }}
-            >
-              <div>
-                Day pass:{" "}
-                {Number.isSafeInteger(accessSite?.dayPassPriceCentavos)
-                  ? formatPhp(accessSite?.dayPassPriceCentavos || 0)
-                  : "Price not configured"}
-              </div>
-              <div>
-                Recorded revenue:{" "}
-                {siteAccessRevenueLoading
-                  ? "Loading..."
-                  : `${formatPhp(siteAccessRevenueCentavos)} (${siteAccessRevenueCount} pass${siteAccessRevenueCount === 1 ? "" : "es"})`}
-              </div>
-              {siteAccessRevenueError && (
-                <div role="alert" style={{ color: "#fca5a5" }}>
-                  {siteAccessRevenueError}
-                </div>
-              )}
-              <small style={{ color: "#a8a29e" }}>
-                Admin-granted day passes count at the saved price; one-minute tests are excluded. Phone purchases are not included yet.
-              </small>
-            </div>
             <button className={tableStyles.btnAdd} onClick={handleAdd}>
               <i className="fa-solid fa-plus" style={{ marginRight: "0.5rem" }}></i>
               Add User
@@ -1166,7 +857,6 @@ const UserManagement: React.FC = () => {
                 <th>Unpublished Preview</th>
                 <th>Email</th>
                 <th>Status</th>
-                <th>Site Access</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -1179,12 +869,12 @@ const UserManagement: React.FC = () => {
                     .filter(Boolean);
                   return (
                     <tr key={user.id}>
-                      <td style={{ fontWeight: 500, color: "#fff" }}>{user.name}</td>
+                      <td style={{ fontWeight: 500, color: "#fff" }}>{getUserDisplayName(user)}</td>
                       <td>
                         {["institution", "curator"].includes(user.role)
                           ? "Curator"
                           : user.role === "3d-modeler"
-                            ? "Designer"
+                            ? "Model Creator"
                             : user.role}
                       </td>
                       <td>
@@ -1204,84 +894,6 @@ const UserManagement: React.FC = () => {
                         >
                           {getUserStatusLabel(user.status)}
                         </span>
-                      </td>
-                      <td>
-                        {user.role !== "user" ? (
-                          "—"
-                        ) : !accessSiteId ? (
-                          "Select a site"
-                        ) : siteAccessLoading ? (
-                          "Loading..."
-                        ) : !institutions.find((institution) => institution.id === accessSiteId)
-                            ?.requiresPaidAccess ? (
-                          "Not required"
-                        ) : (
-                          <>
-                            <select
-                              className={commonStyles.formControl}
-                              aria-label={`Site access for ${user.name}`}
-                              value={
-                                isSiteAccessPaid(siteAccessByUser[user.id], siteAccessNow)
-                                  ? typeof siteAccessByUser[user.id]?.durationMs === "number"
-                                    ? String(siteAccessByUser[user.id].durationMs)
-                                    : "legacy"
-                                  : "inactive"
-                              }
-                              onChange={(event) => handleSiteAccessStatusChange(
-                                user,
-                                event.target.value === "inactive"
-                                  ? null
-                                  : Number(event.target.value),
-                              )}
-                              disabled={siteAccessSavingUserId === user.id}
-                            >
-                              <option value="inactive">Inactive</option>
-                              {isSiteAccessPaid(siteAccessByUser[user.id], siteAccessNow) &&
-                                typeof siteAccessByUser[user.id]?.durationMs === "number" &&
-                                !siteAccessDurationOptions.some(
-                                  (option) =>
-                                    option.durationMs === siteAccessByUser[user.id]?.durationMs,
-                                ) && (
-                                  <option
-                                    value={String(siteAccessByUser[user.id]?.durationMs)}
-                                    disabled
-                                  >
-                                    Existing pass (
-                                    {formatAccessDuration(siteAccessByUser[user.id]?.durationMs || 0)})
-                                  </option>
-                                )}
-                              {isSiteAccessPaid(siteAccessByUser[user.id], siteAccessNow) &&
-                                typeof siteAccessByUser[user.id]?.durationMs !== "number" && (
-                                  <option value="legacy" disabled>Current paid pass</option>
-                                )}
-                              {siteAccessDurationOptions.map((option) => {
-                                const dayPriceConfigured =
-                                  Number.isSafeInteger(accessSite?.dayPassPriceCentavos);
-                                const isDayPass =
-                                  option.durationMs === DEFAULT_SITE_ACCESS_DURATION_MS;
-                                return (
-                                  <option
-                                    key={option.durationMs}
-                                    value={option.durationMs}
-                                    disabled={isDayPass && !dayPriceConfigured}
-                                  >
-                                    {isDayPass && dayPriceConfigured
-                                      ? `${option.label} (${formatPhp(accessSite?.dayPassPriceCentavos || 0)})`
-                                      : option.label}
-                                  </option>
-                                );
-                              })}
-                            </select>
-                            {["paid", "expired"].includes(siteAccessByUser[user.id]?.status || "") && (
-                              <small style={{ display: "block", marginTop: "0.35rem" }}>
-                                {siteAccessByUser[user.id]?.status === "expired" ||
-                                !isSiteAccessPaid(siteAccessByUser[user.id], siteAccessNow)
-                                  ? `Expired ${formatUserDate(siteAccessByUser[user.id]?.expiresAt)}`
-                                  : `Expires ${formatUserDate(siteAccessByUser[user.id]?.expiresAt)}`}
-                              </small>
-                            )}
-                          </>
-                        )}
                       </td>
                       <td>
                         <button
@@ -1323,7 +935,7 @@ const UserManagement: React.FC = () => {
                 })
               ) : (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: "center", padding: "2rem" }}>
+                  <td colSpan={7} style={{ textAlign: "center", padding: "2rem" }}>
                     No users found
                   </td>
                 </tr>
@@ -1339,7 +951,8 @@ const UserManagement: React.FC = () => {
             {detailsUser && (
               <div style={{ color: "#ddd" }}>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
-                  <div><small style={{ color: "#999" }}>Name</small><p>{detailsUser.name || "-"}</p></div>
+                  <div><small style={{ color: "#999" }}>First name</small><p>{getLegacyNameParts(detailsUser).firstName || "-"}</p></div>
+                  <div><small style={{ color: "#999" }}>Last name</small><p>{getLegacyNameParts(detailsUser).lastName || "-"}</p></div>
                   <div><small style={{ color: "#999" }}>Email</small><p>{detailsUser.email || "-"}</p></div>
                   <div>
                     <small style={{ color: "#999" }}>Role</small>
@@ -1347,7 +960,7 @@ const UserManagement: React.FC = () => {
                       {["institution", "curator"].includes(detailsUser.role)
                         ? "Curator"
                         : detailsUser.role === "3d-modeler"
-                          ? "Designer"
+                          ? "Model Creator"
                           : detailsUser.role || "-"}
                     </p>
                   </div>
@@ -1393,8 +1006,26 @@ const UserManagement: React.FC = () => {
                 </div>
               )}
               <div className={commonStyles.formGroup}>
-                <label>Name</label>
-                <input type="text" name="name" className={commonStyles.formControl} defaultValue={currentUser?.name} required />
+                <label htmlFor="user-first-name">First name</label>
+                <input
+                  id="user-first-name"
+                  type="text"
+                  name="firstName"
+                  className={commonStyles.formControl}
+                  defaultValue={currentUser ? getLegacyNameParts(currentUser).firstName : ""}
+                  required
+                />
+              </div>
+              <div className={commonStyles.formGroup}>
+                <label htmlFor="user-last-name">Last name</label>
+                <input
+                  id="user-last-name"
+                  type="text"
+                  name="lastName"
+                  className={commonStyles.formControl}
+                  defaultValue={currentUser ? getLegacyNameParts(currentUser).lastName : ""}
+                  required
+                />
               </div>
 
               <div className={commonStyles.formGroup}>
@@ -1421,7 +1052,7 @@ const UserManagement: React.FC = () => {
                       {r === "curator"
                         ? "Curator"
                         : r === "3d-modeler"
-                          ? "Designer"
+                          ? "Model Creator"
                           : r}
                     </option>
                   ))}
@@ -1601,35 +1232,6 @@ const UserManagement: React.FC = () => {
                 </div>
               )}
 
-              <div className={commonStyles.formGroup}>
-                <label htmlFor="institution-day-pass-price">24-hour pass price (PHP)</label>
-                <input
-                  id="institution-day-pass-price"
-                  name="dayPassPrice"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  className={commonStyles.formControl}
-                  defaultValue={
-                    currentInst?.dayPassPriceCentavos == null
-                      ? ""
-                      : (currentInst.dayPassPriceCentavos / 100).toFixed(2)
-                  }
-                  placeholder="e.g. 50.00"
-                />
-                <small style={{ color: "#a8a29e" }}>
-                  Leave blank until the site price is configured. Fort San Pedro can be set to ₱50.00.
-                </small>
-              </div>
-
-              <label style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-                <input
-                  type="checkbox"
-                  name="requiresPaidAccess"
-                  defaultChecked={currentInst?.requiresPaidAccess === true}
-                />
-                Require a paid pass in the phone app (demo)
-              </label>
             </form>
           </Modal>
         </>

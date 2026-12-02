@@ -174,7 +174,7 @@ const AdminContentView = () => {
         title={previewItem?.title || "Content preview"}
         size="wide"
       >
-        {previewItem && <ContentPreview content={previewItem} />}
+        {previewItem && <ContentPreview content={previewItem} showRawData />}
       </Modal>
     </div>
   );

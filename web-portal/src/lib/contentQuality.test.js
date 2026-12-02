@@ -3,9 +3,11 @@ import test from "node:test";
 import {
   evaluateLandmarkReadiness,
   evaluatePoiReadiness,
+  getNextRequiredContentType,
   hasPublishedInstitutionARContent,
   hasPublishedLandmarkARContent,
   hasReadyLandmarkARContent,
+  isPoiReadyForFloorPlan,
 } from "./contentQuality.js";
 
 const readyInformation = {
@@ -30,6 +32,74 @@ test("requires complete POI-area Information, Quiz, and Fun Fact before release"
   assert.deepEqual(evaluatePoiReadiness(ids, [items[0], items[1], { ...items[2], scope: "Landmark" }]).missingTypes, ["Fun Fact"]);
   assert.equal(evaluatePoiReadiness(ids, [items[0], items[1], { ...items[2], needsAttention: true }]).canPublish, false);
   assert.deepEqual(evaluatePoiReadiness(ids, items, (item) => item.id !== "quiz").missingTypes, ["Quiz"]);
+});
+
+test("requires visitor-stop information types in Information, Fun Fact, Quiz order", () => {
+  const info = {
+    id: "info",
+    title: "Information",
+    type: "Information",
+    scope: "POI",
+    status: "Published",
+    data: { description: "A short overview." },
+  };
+  const fact = {
+    id: "fact",
+    title: "Fact",
+    type: "Fun Fact",
+    scope: "POI",
+    status: "Published",
+    data: { facts: ["A fact."] },
+  };
+  const quiz = {
+    id: "quiz",
+    title: "Quiz",
+    type: "Quiz",
+    scope: "POI",
+    status: "Published",
+    data: { quizzes: [{ question: "True?", correctAnswer: "True" }] },
+  };
+
+  assert.equal(getNextRequiredContentType({ contentIds: [] }, [info, fact, quiz]), "Information");
+  assert.equal(getNextRequiredContentType({ contentIds: ["info"] }, [info, fact, quiz]), "Fun Fact");
+  assert.equal(getNextRequiredContentType({ contentIds: ["info", "fact"] }, [info, fact, quiz]), "Quiz");
+  assert.equal(getNextRequiredContentType({ contentIds: ["info", "fact", "quiz"] }, [info, fact, quiz]), "");
+  assert.equal(
+    getNextRequiredContentType({ contentIds: ["info"] }, [{ ...info, status: "Awaiting Content" }]),
+    "Information",
+  );
+  assert.equal(
+    getNextRequiredContentType(
+      { id: "stop-1", institutionId: "site-1", scope: "POI", contentIds: [] },
+      [{ ...info, id: "linked-info", institutionId: "site-1", scope: "POI", targetId: "stop-1" }],
+    ),
+    "Fun Fact",
+  );
+});
+
+test("floor plans only include published stops with all published content and one complete image reference", () => {
+  const contents = [
+    { ...readyInformation, id: "info", type: "Information", scope: "POI", institutionId: "site-1" },
+    { ...readyInformation, id: "fact", type: "Fun Fact", scope: "POI", institutionId: "site-1",
+      data: { facts: ["A published fact."] } },
+    { ...readyInformation, id: "quiz", type: "Quiz", scope: "POI", institutionId: "site-1",
+      data: { quizzes: [{ question: "True?", correctAnswer: "True" }] } },
+  ];
+  const poi = {
+    institutionId: "site-1",
+    status: "Published",
+    imageUrl: "https://scenary.test/stop.jpg",
+    markerImageUrl: "https://scenary.test/stop.jpg",
+    markerWidthMeters: 0.3,
+    contentIds: contents.map(({ id }) => id),
+  };
+
+  assert.equal(isPoiReadyForFloorPlan(poi, contents), true);
+  assert.equal(isPoiReadyForFloorPlan({ ...poi, status: "Unpublished" }, contents), false);
+  assert.equal(isPoiReadyForFloorPlan(poi, contents.map((item) =>
+    item.id === "quiz" ? { ...item, status: "Awaiting Content" } : item,
+  )), false);
+  assert.equal(isPoiReadyForFloorPlan({ ...poi, markerImageUrl: "" }, contents), false);
 });
 
 test("landmark publication requires saved coordinates and a published POI", () => {

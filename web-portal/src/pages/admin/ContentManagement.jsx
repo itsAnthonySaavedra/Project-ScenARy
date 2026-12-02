@@ -1017,7 +1017,7 @@ const ContentManagement = () => {
         }
       >
         {currentContent && (
-          <ContentPreview content={currentContent} />
+          <ContentPreview content={currentContent} showRawData />
         )}
       </Modal>
 

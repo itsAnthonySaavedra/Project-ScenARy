@@ -99,18 +99,18 @@ const CuratorSetupGate = ({ children }) => {
         </h2>
         <p style={{ margin: 0, color: "#ccc" }}>
           {isPoiContentSupportRoute
-            ? "Create and publish one Information item, one Fun Fact, and one Quiz for your visitor stop here. Then return to Visitor Stops to add the two photos, connect the information, generate the site QR code if needed, and publish the stop."
+            ? "Create and publish Information, then a Fun Fact, then a Quiz for this visitor stop. The items will be attached automatically. Return to Visitor Stops to add one combined location/plaque photo, enter its measured width, and publish the stop."
             : currentStep.key === "basics"
               ? "Your Admin may already have added these details. Review them here; if any information is missing or incorrect, update it if you can or ask your Admin for help."
               : currentStep.key === "landmarkContent"
-                ? "Add and publish an overview, a Fun Fact, and a Quiz that visitors can use anywhere at this site. Save each item, then add it to this site from the content list."
+                ? "Create and publish Information, then a Fun Fact, then a Quiz for the whole site. Each item will be attached to this site automatically."
                 : currentStep.key === "poi"
-                  ? "First create information for this visitor stop in Visitor Information. Then add the stop’s location photo, a clear plaque/sign photo and its measured width, generate the site QR code if it has not been set up, link the published information, and publish the stop."
+                  ? "Create and publish Information, then a Fun Fact, then a Quiz for each visitor stop. Generate the site QR before creating the stop, then add one combined location/plaque photo and its measured width before publishing."
                   : currentStep.key === "floorPlan"
                     ? "Upload a map or floor plan for this site, then choose the visitor stop and place its marker on the map."
                     : currentStep.key === "vrModel"
-                      ? "A ScenARy Designer prepares the 3D experience. When it is submitted, review it here and approve it to continue. Use the discussion below to coordinate while you wait."
-                      : "Complete the items shown on this page and save to continue. Other setup pages stay locked until this site is ready."}
+                      ? "A Model Creator prepares the 3D experience. Accept it, request edits with feedback, or reject it. The site cannot be published until the experience is accepted."
+                      : "Complete and save each required item, then publish the site from its readiness panel. Setup stays locked until this site is ready and published."}
         </p>
         {isPoiContentSupportRoute && (
           <Link

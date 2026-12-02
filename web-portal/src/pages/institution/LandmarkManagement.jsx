@@ -610,7 +610,7 @@ const LandmarkManagement = () => {
                 {savedReadiness.hasLandmarkFunFact ? "✓ Whole-site Fun Fact" : "✕ Whole-site Fun Fact missing"}
               </span>
               <span style={{ color: savedReadiness.hasLandmarkVR ? "#4ade80" : "#f87171" }}>
-                {savedReadiness.hasLandmarkVR ? "✓ Designer 3D experience" : "✕ Designer 3D experience missing"}
+                {savedReadiness.hasLandmarkVR ? "✓ Model Creator 3D experience" : "✕ Model Creator 3D experience missing"}
               </span>
               <span style={{ color: savedReadiness.hasCompletePoi ? "#4ade80" : "#f87171" }}>
                 {savedReadiness.hasCompletePoi ? "✓ Published visitor stop with its information" : "✕ Published visitor stop with its information missing"}
@@ -619,7 +619,7 @@ const LandmarkManagement = () => {
 
             {!savedReadiness.canPublish && (
               <small style={{ color: "#fbbf24", fontSize: 12.5 }}>
-                Publishing this site requires its details, whole-site Information + Quiz + Fun Fact, an approved Designer 3D experience, and at least one complete visitor stop. Still needed:{" "}
+                Publishing this site requires its details, whole-site Information + Quiz + Fun Fact, an approved Model Creator 3D experience, and at least one complete visitor stop. Still needed:{" "}
                 {savedReadiness.missing.join("; ")}.
               </small>
             )}
@@ -746,7 +746,7 @@ const LandmarkManagement = () => {
               </option>
             </select>
             <small style={{ display: "block", color: "#888", marginTop: 4 }}>
-              Requires whole-site Information, Quiz, and Fun Fact; an approved Designer 3D experience; and at least one published visitor stop with its Information, Quiz, and Fun Fact.
+              Requires whole-site Information, Quiz, and Fun Fact; an approved Model Creator 3D experience; and at least one published visitor stop with its Information, Quiz, and Fun Fact.
             </small>
           </div>
 

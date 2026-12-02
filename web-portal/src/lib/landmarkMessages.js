@@ -3,13 +3,23 @@ import { deleteStorageFile, uploadStorageFile } from "./storageUpload";
 
 export const DISCUSSION_PAGE_SIZE = 50;
 export const MAX_DISCUSSION_ATTACHMENT_BYTES = 10 * 1024 * 1024;
-export const DISCUSSION_ATTACHMENT_TYPES = ["image/png", "image/jpeg", "image/webp", "application/pdf"];
+export const DISCUSSION_ATTACHMENT_TYPES = [
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "application/pdf",
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
+];
 
 export function discussionAttachmentError(file) {
   if (!file) return "";
   if (!file.size) return "Choose a file with content.";
   if (file.size > MAX_DISCUSSION_ATTACHMENT_BYTES) return "Attachments must be 10 MB or smaller.";
-  return DISCUSSION_ATTACHMENT_TYPES.includes(file.type) ? "" : "Choose a PNG, JPG, WebP, or PDF file.";
+  return DISCUSSION_ATTACHMENT_TYPES.includes(file.type)
+    ? ""
+    : "Choose a PNG, JPG, WebP, PDF, MP4, WebM, or MOV file.";
 }
 
 export function discussionAttachmentUrl(raw) {

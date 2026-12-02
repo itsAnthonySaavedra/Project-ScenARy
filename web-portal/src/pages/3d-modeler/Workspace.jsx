@@ -98,7 +98,7 @@ const ModelerWorkspace = () => {
     if (filePreviewUrl) URL.revokeObjectURL(filePreviewUrl);
   }, [filePreviewUrl]);
 
-  // Load institutions assigned to this Designer
+  // Load institutions assigned to this Model Creator
   useEffect(() => {
     if (!currentUser) {
       setLoading(false);
@@ -114,7 +114,7 @@ const ModelerWorkspace = () => {
         if (disposed) return;
         const ids = getAssignedInstitutionIds(profile.data());
         if (!profile.exists() || ids.length === 0) {
-          setError("Your Designer account must be assigned to at least one institution.");
+          setError("Your Model Creator account must be assigned to at least one institution.");
           setAssignedInstitutions([]);
           setInstitutionId("");
           setLoading(false);
@@ -137,8 +137,8 @@ const ModelerWorkspace = () => {
         setLoading(false);
       } catch (profileError) {
         if (disposed) return;
-        console.error("Unable to load Designer workspace profile:", profileError);
-        setError(getFirebaseErrorMessage(profileError, "Unable to load your Designer workspace."));
+        console.error("Unable to load Model Creator workspace profile:", profileError);
+        setError(getFirebaseErrorMessage(profileError, "Unable to load your Model Creator workspace."));
         setLoading(false);
       }
     };
@@ -176,7 +176,7 @@ const ModelerWorkspace = () => {
         );
       },
       (snapshotError) => {
-        console.error("Unable to load Designer content:", snapshotError);
+        console.error("Unable to load Model Creator content:", snapshotError);
         setError(getFirebaseErrorMessage(snapshotError, "Unable to load content for this institution."));
       },
     );
@@ -191,7 +191,7 @@ const ModelerWorkspace = () => {
         );
       },
       (snapshotError) => {
-        console.error("Unable to load Designer landmarks:", snapshotError);
+        console.error("Unable to load Model Creator landmarks:", snapshotError);
         setError(getFirebaseErrorMessage(snapshotError, "Unable to load landmarks."));
       },
     );
@@ -200,7 +200,7 @@ const ModelerWorkspace = () => {
       query(collection(db, "pois"), where("institutionId", "==", institutionId)),
       (snapshot) => setPois(snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))),
       (snapshotError) => {
-        console.error("Unable to load Designer POIs:", snapshotError);
+        console.error("Unable to load Model Creator POIs:", snapshotError);
         setError(getFirebaseErrorMessage(snapshotError, "Unable to load POIs."));
       },
     );
@@ -243,12 +243,12 @@ const ModelerWorkspace = () => {
           );
         } catch (snapshotError) {
           if (disposed) return;
-          console.error("Unable to load shared floor-plan references for Designer:", snapshotError);
+          console.error("Unable to load shared floor-plan references for Model Creator:", snapshotError);
           setError(getFirebaseErrorMessage(snapshotError, "Unable to load shared site files."));
         }
       },
       (snapshotError) => {
-        console.error("Unable to load shared floor-plan references for Designer:", snapshotError);
+        console.error("Unable to load shared floor-plan references for Model Creator:", snapshotError);
         setError(getFirebaseErrorMessage(snapshotError, "Unable to load shared site files."));
       },
     );
@@ -277,12 +277,20 @@ const ModelerWorkspace = () => {
   const vrModels = contents.filter(
     (item) => normalizeContentType(item.type) === MODEL_CONTENT_TYPE,
   );
-  const selectedLandmarkHasModel =
-    contents.some(
-      (item) =>
-        linkedContent.includes(item.id) &&
-        normalizeContentType(item.type) === MODEL_CONTENT_TYPE,
-    ) || Boolean(selectedLandmark?.vrDraftContentId || selectedLandmark?.vrPublishedContentId);
+  const completedModelReviewStatuses = ["Rejected", "Changes Requested", "Archived"];
+  const linkedModelBlocksUpload = contents.some(
+    (item) =>
+      linkedContent.includes(item.id) &&
+      normalizeContentType(item.type) === MODEL_CONTENT_TYPE &&
+      !completedModelReviewStatuses.includes(item.status),
+  );
+  const pointedDraft = contents.find((item) => item.id === selectedLandmark?.vrDraftContentId);
+  const selectedLandmarkHasModel = Boolean(
+    linkedModelBlocksUpload ||
+    selectedLandmark?.vrPublishedContentId ||
+    (selectedLandmark?.vrDraftContentId &&
+      (!pointedDraft || !completedModelReviewStatuses.includes(pointedDraft.status))),
+  );
   const hasAR = hasReadyARForLandmark(selectedLandmark, pois, contents);
   const referenceAssets = [
     ...(getSafeAssetUrl(floorPlan?.url)
@@ -493,7 +501,7 @@ const ModelerWorkspace = () => {
       if (!auditWarning) setNotice("Model uploaded and sent to the Curator for verification.");
       resetModel();
     } catch (uploadError) {
-      console.error("Unable to upload Designer VR model:", uploadError);
+      console.error("Unable to upload Model Creator VR model:", uploadError);
       setFormError(getFirebaseErrorMessage(uploadError, uploadError.message || "Unable to upload the VR model."));
     } finally {
       setSaving(false);
@@ -508,7 +516,7 @@ const ModelerWorkspace = () => {
       !hasReadyARForLandmark(targetLandmark, pois, contents) ||
       !isContentReady(item)
     ) {
-      setError("Complete AR content and model details are required before Designer approval.");
+      setError("Complete AR content and model details are required before Model Creator approval.");
       return;
     }
     setApprovingModelId(item.id);
@@ -535,13 +543,13 @@ const ModelerWorkspace = () => {
           metadata: { institutionId, title: item.title },
           throwOnFailure: true,
         });
-        setNotice("Designer review recorded. The model is ready for Curator verification.");
+        setNotice("Model Creator review recorded. The model is ready for Curator verification.");
       } catch (auditError) {
-        console.error("Designer approval was saved, but its audit record could not be written:", auditError);
-        setNotice("Designer review was saved, but its activity record could not be written.");
+        console.error("Model Creator approval was saved, but its audit record could not be written:", auditError);
+        setNotice("Model Creator review was saved, but its activity record could not be written.");
       }
     } catch (approvalError) {
-      console.error("Unable to record Designer model approval:", approvalError);
+      console.error("Unable to record Model Creator model approval:", approvalError);
       setError(getFirebaseErrorMessage(approvalError, "Unable to approve this model."));
     } finally {
       setApprovingModelId("");
@@ -553,8 +561,8 @@ const ModelerWorkspace = () => {
   return (
     <div style={{ maxWidth: 1200, margin: "0 auto", padding: "24px 20px", color: "#ddd" }}>
       <PageHeader
-        eyebrow="Designer"
-        title="Design Workspace"
+        eyebrow="Model Creator"
+        title="Model Creator Workspace"
         description={`Active institution: ${activeInstitutionName}. Switch institutions to review AR drafts, upload VR models, and coordinate with Curators.`}
       />
 
@@ -592,11 +600,11 @@ const ModelerWorkspace = () => {
         <h2 id="modeler-guide-title" style={{ marginTop: 0, color: "#f3d16f" }}>From Blender to a VR tour</h2>
         <ol style={{ marginBottom: 0, paddingInlineStart: 22, lineHeight: 1.6 }}>
           <li>
-            The <strong>Designer</strong> exports a textured <strong>glTF Binary (.glb)</strong> from Blender
+            The <strong>Model Creator</strong> exports a textured <strong>glTF Binary (.glb)</strong> from Blender
             with the default settings, checks the preview, and selects the matching landmark.
           </li>
           <li>
-            The Designer selects the institution and landmark, uploads the GLB, and checks the preview.
+            The Model Creator selects the institution and landmark, uploads the GLB, and checks the preview.
             To link a point of interest (POI), choose it, select <strong>Add VR stop</strong>, and click where visitors
             should approach it. Use <strong>Place spawn</strong> to choose where visitors start.
           </li>
@@ -891,8 +899,23 @@ const ModelerWorkspace = () => {
                 <div>
                   <strong style={{ color: "#eee" }}>{item.title || "Untitled VR model"}</strong>
                   <div style={{ color: "#999", fontSize: 12 }}>
-                    {item.status || "Draft"} · {item.developerApproved ? "Designer approved" : "Designer review required"}
+                    {item.status || "Draft"} · {item.developerApproved ? "Model Creator approved" : "Model Creator review required"}
                   </div>
+                  {item.curatorFeedback && (
+                    <div
+                      role="status"
+                      style={{
+                        marginTop: 8,
+                        padding: 8,
+                        borderRadius: 6,
+                        color: "#fde68a",
+                        background: "rgba(251,191,36,.08)",
+                        border: "1px solid rgba(251,191,36,.25)",
+                      }}
+                    >
+                      Curator feedback ({item.curatorReviewStatus || item.status}): {item.curatorFeedback}
+                    </div>
+                  )}
                 </div>
                 <div style={{ display: "flex", gap: 8 }}>
                   <button
@@ -908,7 +931,7 @@ const ModelerWorkspace = () => {
                   >
                     Preview
                   </button>
-                  {!item.developerApproved && item.status !== "Published" && (
+                  {!item.developerApproved && ["Rejected", "Changes Requested"].includes(item.status) && (
                     <button
                       type="button"
                       onClick={() => handleApproveExistingModel(item)}
@@ -922,7 +945,11 @@ const ModelerWorkspace = () => {
                         fontWeight: 700,
                       }}
                     >
-                      {approvingModelId === item.id ? "Saving..." : "Approve technical review"}
+                      {approvingModelId === item.id
+                        ? "Saving..."
+                        : item.curatorFeedback
+                          ? "Confirm changes and resubmit"
+                          : "Approve technical review"}
                     </button>
                   )}
                 </div>

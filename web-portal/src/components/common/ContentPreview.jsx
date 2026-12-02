@@ -9,7 +9,7 @@ const previewPanelStyle = {
   marginBottom: "1rem",
 };
 
-const ContentPreview = ({ content, poiNames = {} }) => {
+const ContentPreview = ({ content, poiNames = {}, showRawData = false }) => {
   const [modelStates, setModelStates] = useState({});
   const [placedStops, setPlacedStops] = useState({});
 
@@ -138,12 +138,14 @@ const ContentPreview = ({ content, poiNames = {} }) => {
         </div>
       )}
 
-      <details>
-        <summary>View raw content data</summary>
-        <pre style={{ ...previewPanelStyle, overflow: "auto", fontSize: "0.8rem", color: "#4ade80" }}>
-          {JSON.stringify(data, null, 2)}
-        </pre>
-      </details>
+      {showRawData && (
+        <details>
+          <summary>View raw content data</summary>
+          <pre style={{ ...previewPanelStyle, overflow: "auto", fontSize: "0.8rem", color: "#4ade80" }}>
+            {JSON.stringify(data, null, 2)}
+          </pre>
+        </details>
+      )}
     </div>
   );
 };

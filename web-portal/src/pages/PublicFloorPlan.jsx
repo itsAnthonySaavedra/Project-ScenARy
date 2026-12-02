@@ -4,6 +4,7 @@ import { useParams } from "react-router-dom";
 import { db } from "../lib/firebase";
 import { isInstitutionActive } from "../lib/institutionStatus";
 import { getFirebaseErrorMessage } from "../lib/firebaseErrorMessage";
+import { isPoiReadyForFloorPlan } from "../lib/contentQuality";
 
 const PublicFloorPlan = () => {
   const { institutionId } = useParams();
@@ -78,8 +79,8 @@ const PublicFloorPlan = () => {
   const floorPlan = specificFloorPlan || legacyFloorPlan;
   const floorPlanIsLegacy = !specificFloorPlan;
   const visiblePois = selectedLandmarkId
-    ? pois.filter((poi) => poi.landmarkId === selectedLandmarkId)
-    : pois;
+    ? pois.filter((poi) => poi.landmarkId === selectedLandmarkId && isPoiReadyForFloorPlan(poi, content))
+    : pois.filter((poi) => isPoiReadyForFloorPlan(poi, content));
   const placedPois = visiblePois.filter((poi) =>
     poi.floorPlanPosition &&
     (floorPlanIsLegacy

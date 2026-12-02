@@ -7,7 +7,8 @@ const COLLAB_EMAIL = "scenaryqa@gmail.com"; // Replace with your team's email
 export default function CollabPage() {
   const [copied, setCopied] = useState("");
   const [proposal, setProposal] = useState({
-    name: "",
+    firstName: "",
+    lastName: "",
     organizationTitle: "",
     siteOrLandmark: "",
     briefDescription: "",
@@ -32,7 +33,7 @@ export default function CollabPage() {
   }`;
 
   const bodyText = [
-    `Curator / Contact Name: ${proposal.name.trim() || "[Your Name]"}`,
+    `Curator / Contact Name: ${[proposal.firstName, proposal.lastName].map((name) => name.trim()).filter(Boolean).join(" ") || "[Your Name]"}`,
     `Organization / Title: ${
       proposal.organizationTitle.trim() || "[Your organization and title]"
     }`,
@@ -327,15 +328,31 @@ export default function CollabPage() {
 
               <div>
                 <label style={{ display: "block", color: "#fff", fontSize: "0.85rem", marginBottom: "0.35rem" }}>
-                  Name
+                  First name
                 </label>
                 <input
                   type="text"
-                  name="name"
-                  value={proposal.name}
+                  name="firstName"
+                  value={proposal.firstName}
                   onChange={handleChange}
-                  placeholder="Your full name"
-                  autoComplete="name"
+                  placeholder="Your first name"
+                  autoComplete="given-name"
+                  required
+                  style={inputStyle}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: "block", color: "#fff", fontSize: "0.85rem", marginBottom: "0.35rem" }}>
+                  Last name
+                </label>
+                <input
+                  type="text"
+                  name="lastName"
+                  value={proposal.lastName}
+                  onChange={handleChange}
+                  placeholder="Your last name"
+                  autoComplete="family-name"
                   required
                   style={inputStyle}
                 />

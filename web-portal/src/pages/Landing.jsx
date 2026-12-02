@@ -22,7 +22,7 @@ const Landing = () => {
             Curator Login
           </Link>
           <Link to="/login?type=3d-modeler" className={styles.btnOutline}>
-            Designer Login
+            Model Creator Login
           </Link>
         </div>
       </nav>

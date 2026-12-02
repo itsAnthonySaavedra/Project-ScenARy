@@ -19,7 +19,7 @@ const Login: React.FC = () => {
   const isAdmin = loginType === "admin";
   const portalLabel = isAdmin
     ? "Admin"
-    : loginType === "3d-modeler" ? "Designer" : "Curator";
+    : loginType === "3d-modeler" ? "Model Creator" : "Curator";
 
   const [email, setEmail] = useState<string>("");
   const [password, setPassword] = useState<string>("");
@@ -86,7 +86,7 @@ const Login: React.FC = () => {
         <div className={styles.glassCard}>
           <div className={styles.logoArea}>
             <img className={styles.brandMark} src="/assets/images/scenary-mark.png" alt="" />
-            <h3>ScenARy V2</h3>
+            <h3>ScenARy</h3>
             <p>{portalLabel} Portal</p>
           </div>
 
@@ -172,7 +172,7 @@ const Login: React.FC = () => {
                 "Restricted area for ScenARy administrators only."
               ) : loginType === "3d-modeler" ? (
                 <>
-                  Sign in to your assigned Designer workspace.{" "}
+                  Sign in to your assigned Model Creator workspace.{" "}
                   <Link
                     to="/collab"
                     style={{

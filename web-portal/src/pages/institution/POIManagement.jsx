@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { collection, addDoc, getDocs, query, where, serverTimestamp, doc, getDoc, updateDoc, deleteDoc, deleteField } from "firebase/firestore";
 import { getAuth, onAuthStateChanged } from "firebase/auth";
 import { QRCodeCanvas } from "qrcode.react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import commonStyles from "../../components/common/Common.module.css";
 import PageHeader from "../../components/common/PageHeader";
 import { db } from "../../lib/firebase";
@@ -11,7 +11,13 @@ import {
   getContentAssignmentLimitError,
   normalizeContentType,
 } from "../../lib/contentTypes";
-import { evaluateLandmarkReadiness, evaluatePoiReadiness, isPoiPublished } from "../../lib/contentQuality";
+import {
+  evaluateLandmarkReadiness,
+  evaluatePoiReadiness,
+  isContentReady,
+  isPoiPublished,
+  getNextRequiredContentType,
+} from "../../lib/contentQuality";
 import { writeAuditLog } from "../../lib/auditLog";
 import { deleteStorageFile, uploadStorageFile } from "../../lib/storageUpload";
 import { createPoiCatalog, downloadPoiCatalog } from "../../lib/poiCatalog";
@@ -25,6 +31,8 @@ const getPoiPublishStatus = (poi) => isPoiPublished(poi) ? "Published" : "Unpubl
 const POIManagement = ({ adminMode = false }) => {
   const activeLandmarkContext = useOptionalActiveLandmark();
   const activeLandmarkId = adminMode ? "" : activeLandmarkContext?.activeLandmarkId || "";
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedEditPoiId = searchParams.get("edit") || "";
   const [institutionId, setInstitutionId] = useState(null);
   const [institutions, setInstitutions] = useState([]);
   const [landmarks, setLandmarks] = useState([]);
@@ -40,6 +48,8 @@ const POIManagement = ({ adminMode = false }) => {
     qrCode: "",
     imageUrl: "",
     imageStoragePath: "",
+    imageFileName: "",
+    imageFileType: "",
     markerImageUrl: "",
     markerStoragePath: "",
     markerFileName: "",
@@ -53,18 +63,14 @@ const POIManagement = ({ adminMode = false }) => {
   const [imageFile, setImageFile] = useState(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState("");
   const [removeImage, setRemoveImage] = useState(false);
-  const [markerImageFile, setMarkerImageFile] = useState(null);
-  const [markerImagePreviewUrl, setMarkerImagePreviewUrl] = useState("");
-  const [removeMarkerImage, setRemoveMarkerImage] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [poiLoadError, setPoiLoadError] = useState("");
   const [poiExportError, setPoiExportError] = useState("");
   const poiLoadVersion = useRef(0);
-  const qrCanvasRef = useRef(null);
+  const handledEditRoute = useRef("");
   const imageInputRef = useRef(null);
-  const markerImageInputRef = useRef(null);
 
   useEffect(() => {
     if (!imageFile) {
@@ -75,16 +81,6 @@ const POIManagement = ({ adminMode = false }) => {
     setImagePreviewUrl(previewUrl);
     return () => URL.revokeObjectURL(previewUrl);
   }, [imageFile]);
-
-  useEffect(() => {
-    if (!markerImageFile) {
-      setMarkerImagePreviewUrl("");
-      return undefined;
-    }
-    const previewUrl = URL.createObjectURL(markerImageFile);
-    setMarkerImagePreviewUrl(previewUrl);
-    return () => URL.revokeObjectURL(previewUrl);
-  }, [markerImageFile]);
 
   const loadData = useCallback(async (id) => {
     const version = ++poiLoadVersion.current;
@@ -181,6 +177,8 @@ const POIManagement = ({ adminMode = false }) => {
       qrCode: "",
       imageUrl: "",
       imageStoragePath: "",
+      imageFileName: "",
+      imageFileType: "",
       markerImageUrl: "",
       markerStoragePath: "",
       markerFileName: "",
@@ -189,9 +187,6 @@ const POIManagement = ({ adminMode = false }) => {
     setImageFile(null);
     setRemoveImage(false);
     if (imageInputRef.current) imageInputRef.current.value = "";
-    setMarkerImageFile(null);
-    setRemoveMarkerImage(false);
-    if (markerImageInputRef.current) markerImageInputRef.current.value = "";
     setFormError("");
   }, [activeLandmarkId, adminMode, institutionId]);
 
@@ -218,6 +213,8 @@ const POIManagement = ({ adminMode = false }) => {
       qrCode: "",
       imageUrl: "",
       imageStoragePath: "",
+      imageFileName: "",
+      imageFileType: "",
       markerImageUrl: "",
       markerStoragePath: "",
       markerFileName: "",
@@ -226,9 +223,6 @@ const POIManagement = ({ adminMode = false }) => {
     setImageFile(null);
     setRemoveImage(false);
     if (imageInputRef.current) imageInputRef.current.value = "";
-    setMarkerImageFile(null);
-    setRemoveMarkerImage(false);
-    if (markerImageInputRef.current) markerImageInputRef.current.value = "";
     setFormError("");
     setLandmarks([]);
     setPois([]);
@@ -291,7 +285,7 @@ const POIManagement = ({ adminMode = false }) => {
     printWindow.document.close();
   };
 
-  const editPoi = (poi) => {
+  const editPoi = useCallback((poi) => {
     if (adminMode) return;
     setSelectedPoiId(poi.id);
     setSelectedContentIds(poi.contentIds || []);
@@ -302,21 +296,47 @@ const POIManagement = ({ adminMode = false }) => {
       name: poi.name || "",
       status: getPoiPublishStatus(poi),
       qrCode: poi.qrCode || landmark?.poiQrCode || "",
-      imageUrl: poi.imageUrl || "",
-      imageStoragePath: poi.imageStoragePath || "",
-      markerImageUrl: poi.markerImageUrl || "",
-      markerStoragePath: poi.markerStoragePath || "",
+      imageUrl: poi.imageUrl || poi.markerImageUrl || "",
+      imageStoragePath: poi.imageStoragePath || poi.markerStoragePath || "",
+      imageFileName: poi.imageFileName || poi.markerFileName || "",
+      imageFileType: poi.imageFileType || poi.markerFileType || "",
+      markerImageUrl: poi.markerImageUrl || poi.imageUrl || "",
+      markerStoragePath: poi.markerStoragePath || poi.imageStoragePath || "",
       markerFileName: poi.markerFileName || "",
       markerWidthMeters: poi.markerWidthMeters == null ? "" : String(poi.markerWidthMeters),
     });
     setImageFile(null);
     setRemoveImage(false);
     if (imageInputRef.current) imageInputRef.current.value = "";
-    setMarkerImageFile(null);
-    setRemoveMarkerImage(false);
-    if (markerImageInputRef.current) markerImageInputRef.current.value = "";
     setFormError("");
-  };
+  }, [adminMode, landmarks]);
+
+  useEffect(() => {
+    if (adminMode || loading || !requestedEditPoiId) return;
+    if (handledEditRoute.current === requestedEditPoiId) return;
+    const poi = pois.find(
+      (item) => item.id === requestedEditPoiId && item.landmarkId === activeLandmarkId,
+    );
+    handledEditRoute.current = requestedEditPoiId;
+    if (poi) {
+      editPoi(poi);
+    } else {
+      setFormError("The visitor stop could not be opened. It may have been removed or belongs to another site.");
+    }
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete("edit");
+      return next;
+    }, { replace: true });
+  }, [
+    activeLandmarkId,
+    adminMode,
+    editPoi,
+    loading,
+    pois,
+    requestedEditPoiId,
+    setSearchParams,
+  ]);
 
   const removePoi = async (poi) => {
     if (adminMode) return;
@@ -331,20 +351,13 @@ const POIManagement = ({ adminMode = false }) => {
       return;
     }
     const warnings = [];
-    if (poi.imageStoragePath) {
+    const imagePaths = [...new Set([poi.imageStoragePath, poi.markerStoragePath].filter(Boolean))];
+    for (const storagePath of imagePaths) {
       try {
-        await deleteStorageFile(poi.imageStoragePath);
+        await deleteStorageFile(storagePath);
       } catch (error) {
-        console.error("POI was removed but its image could not be deleted:", error);
-        warnings.push("Its location image could not be deleted from storage.");
-      }
-    }
-    if (poi.markerStoragePath) {
-      try {
-        await deleteStorageFile(poi.markerStoragePath);
-      } catch (error) {
-        console.error("POI was removed but its plaque image could not be deleted:", error);
-        warnings.push("Its plaque image could not be deleted from storage.");
+        console.error("POI was removed but its reference image could not be deleted:", error);
+        warnings.push("Its reference image could not be deleted from storage.");
       }
     }
     try {
@@ -401,14 +414,12 @@ const POIManagement = ({ adminMode = false }) => {
     const wantsPublished = form.status === "Published";
     const hasMarkerWidth = form.markerWidthMeters.trim() !== "";
     const markerWidthMeters = hasMarkerWidth ? Number(form.markerWidthMeters) : null;
-    const hasLocationImage = Boolean(imageFile || (form.imageUrl && !removeImage));
-    const hasMarkerImage = Boolean(markerImageFile || (form.markerImageUrl && !removeMarkerImage));
+    const hasReferenceImage = Boolean(imageFile || ((form.imageUrl || form.markerImageUrl) && !removeImage));
     const publicationBlockers = getPoiPublishBlockers({
       readiness: poiReadiness,
       contentIds: selectedContentIds,
       contents,
-      hasLocationImage,
-      hasPlaqueImage: hasMarkerImage,
+      hasReferenceImage,
       hasSiteQr: Boolean(sharedLandmarkQr),
       markerWidthMeters: form.markerWidthMeters,
     });
@@ -416,8 +427,8 @@ const POIManagement = ({ adminMode = false }) => {
       setFormError(`This visitor stop is not ready to publish: ${publicationBlockers.join(" ")}`);
       return;
     }
-    if ((hasMarkerWidth || hasMarkerImage) && (!hasMarkerImage || !Number.isFinite(markerWidthMeters) || markerWidthMeters <= 0)) {
-      setFormError("A plaque image and a real width greater than 0 metres are both required.");
+    if ((hasMarkerWidth || hasReferenceImage) && (!hasReferenceImage || !Number.isFinite(markerWidthMeters) || markerWidthMeters <= 0)) {
+      setFormError("The reference photo and measured plaque/sign width are both required.");
       return;
     }
     const assignmentLimitError = getContentAssignmentLimitError(
@@ -434,11 +445,9 @@ const POIManagement = ({ adminMode = false }) => {
     setSaving(true);
     setFormError("");
     let uploadedImage = null;
-    let uploadedMarkerImage = null;
     let poiSaved = false;
     try {
       if (imageFile) uploadedImage = await uploadStorageFile(imageFile, `poi-images/${ownerId}`);
-      if (markerImageFile) uploadedMarkerImage = await uploadStorageFile(markerImageFile, `markers/${ownerId}`);
       const poiData = {
         institutionId: ownerId,
         landmarkId: form.landmarkId,
@@ -451,48 +460,49 @@ const POIManagement = ({ adminMode = false }) => {
         ),
         updatedAt: serverTimestamp(),
       };
-      const imageFields = uploadedImage
+      const savedImageUrl = uploadedImage?.url || (
+        removeImage ? "" : form.imageUrl || form.markerImageUrl || ""
+      );
+      const savedImagePath = uploadedImage?.storagePath || (
+        removeImage ? "" : form.imageStoragePath || form.markerStoragePath || ""
+      );
+      const resolvedImageFields = savedImageUrl
         ? {
-          imageUrl: uploadedImage.url,
-          imageStoragePath: uploadedImage.storagePath,
-          imageFileName: uploadedImage.fileName,
-          imageFileType: uploadedImage.fileType,
+          imageUrl: savedImageUrl,
+          imageStoragePath: savedImagePath,
+          imageFileName: uploadedImage?.fileName || form.imageFileName || form.markerFileName || "",
+          imageFileType: uploadedImage?.fileType || form.imageFileType || form.markerFileType || "",
+          markerImageUrl: savedImageUrl,
+          markerStoragePath: savedImagePath,
+          markerFileName: uploadedImage?.fileName || form.imageFileName || form.markerFileName || "",
+          markerFileType: uploadedImage?.fileType || form.imageFileType || form.markerFileType || "",
         }
         : {};
-      const markerImageFields = uploadedMarkerImage
+      const removeImageFields = removeImage
         ? {
-          markerImageUrl: uploadedMarkerImage.url,
-          markerStoragePath: uploadedMarkerImage.storagePath,
-          markerFileName: uploadedMarkerImage.fileName,
-          markerFileType: uploadedMarkerImage.fileType,
+          imageUrl: deleteField(),
+          imageStoragePath: deleteField(),
+          imageFileName: deleteField(),
+          imageFileType: deleteField(),
+          markerImageUrl: deleteField(),
+          markerStoragePath: deleteField(),
+          markerFileName: deleteField(),
+          markerFileType: deleteField(),
         }
         : {};
       let savedPoiId = selectedPoiId;
       if (selectedPoiId) {
         await updateDoc(doc(db, "pois", selectedPoiId), {
           ...poiData,
-          ...imageFields,
-          ...markerImageFields,
+          ...resolvedImageFields,
           ...(markerWidthMeters !== null ? { markerWidthMeters } : {}),
-          ...(removeImage ? {
-            imageUrl: deleteField(),
-            imageStoragePath: deleteField(),
-            imageFileName: deleteField(),
-            imageFileType: deleteField(),
-          } : {}),
-          ...(removeMarkerImage ? {
-            markerImageUrl: deleteField(),
-            markerStoragePath: deleteField(),
-            markerFileName: deleteField(),
-            markerFileType: deleteField(),
-            markerWidthMeters: deleteField(),
-          } : {}),
+          ...(removeImage ? { markerWidthMeters: deleteField() } : {}),
+          ...removeImageFields,
         });
       } else {
         const createdPoi = await addDoc(collection(db, "pois"), {
           ...poiData,
-          ...imageFields,
-          ...markerImageFields,
+          ...resolvedImageFields,
           ...(markerWidthMeters !== null ? { markerWidthMeters } : {}),
           createdAt: serverTimestamp(),
         });
@@ -500,20 +510,14 @@ const POIManagement = ({ adminMode = false }) => {
       }
       poiSaved = true;
       const warnings = [];
-      if (form.imageStoragePath && (uploadedImage || removeImage)) {
+      const oldImagePaths = [...new Set([form.imageStoragePath, form.markerStoragePath].filter(Boolean))];
+      for (const storagePath of oldImagePaths) {
+        if (storagePath === savedImagePath) continue;
         try {
-          await deleteStorageFile(form.imageStoragePath);
+          await deleteStorageFile(storagePath);
         } catch (error) {
-          console.error("POI image was updated but the previous image could not be deleted:", error);
-          warnings.push("The previous location image could not be deleted from storage.");
-        }
-      }
-      if (form.markerStoragePath && (uploadedMarkerImage || removeMarkerImage)) {
-        try {
-          await deleteStorageFile(form.markerStoragePath);
-        } catch (error) {
-          console.error("POI plaque image was updated but the previous image could not be deleted:", error);
-          warnings.push("The previous plaque image could not be deleted from storage.");
+          console.error("POI reference image was updated but the previous image could not be deleted:", error);
+          warnings.push("The previous reference image could not be deleted from storage.");
         }
       }
       try {
@@ -547,13 +551,6 @@ const POIManagement = ({ adminMode = false }) => {
           console.error("Unable to clean up the uploaded POI image after save failed:", cleanupError);
         }
       }
-      if (uploadedMarkerImage && !poiSaved) {
-        try {
-          await deleteStorageFile(uploadedMarkerImage.storagePath);
-        } catch (cleanupError) {
-          console.error("Unable to clean up the uploaded plaque image after POI save failed:", cleanupError);
-        }
-      }
       setFormError(
         getFirebaseErrorMessage(error, "Unable to save the POI. Check your connection and try again."),
       );
@@ -563,8 +560,19 @@ const POIManagement = ({ adminMode = false }) => {
   if (loading) return <div style={{ padding: 20, color: "#fff" }}>Loading POIs...</div>;
 
   const poiReadiness = evaluatePoiReadiness(selectedContentIds, contents);
-  const hasLocationImage = Boolean(imageFile || (form.imageUrl && !removeImage));
-  const hasPlaqueImage = Boolean(markerImageFile || (form.markerImageUrl && !removeMarkerImage));
+  const requiredPoiContent = ["Information", "Fun Fact", "Quiz"].map((type) => {
+    const item = selectedContentIds
+      .map((contentId) => contents.find((content) => content.id === contentId))
+      .find((content) => normalizeContentType(content?.type) === type);
+    return {
+      type,
+      ready: Boolean(item && item.status === "Published" && isContentReady(item)),
+      label: !item ? "Add content" : item.status !== "Published" ? "Publish content" : "Complete content",
+    };
+  });
+  const hasReferenceImage = Boolean(
+    imageFile || ((form.imageUrl || form.markerImageUrl) && !removeImage),
+  );
   const hasSiteQr = Boolean(
     landmarks.find((landmark) => landmark.id === form.landmarkId)?.poiQrCode || form.qrCode.trim(),
   );
@@ -572,8 +580,7 @@ const POIManagement = ({ adminMode = false }) => {
     readiness: poiReadiness,
     contentIds: selectedContentIds,
     contents,
-    hasLocationImage,
-    hasPlaqueImage,
+    hasReferenceImage,
     hasSiteQr,
     markerWidthMeters: form.markerWidthMeters,
   });
@@ -613,8 +620,8 @@ const POIManagement = ({ adminMode = false }) => {
       >
         <strong style={{ color: "#f3d16f" }}>To publish a visitor stop</strong>
         <ol style={{ margin: "8px 0 0", paddingLeft: 22, color: "#ccc" }}>
-          <li>Create and publish an Information item, a Fun Fact, and a Quiz in <Link to="/institution/content" style={{ color: "#f3d16f" }}>Visitor Information</Link>.</li>
-          <li>Add a location photo and a clear photo of the plaque or sign, then enter its real width.</li>
+          <li>Create and publish Information, then a Fun Fact, then a Quiz in <Link to="/institution/content" style={{ color: "#f3d16f" }}>Information Management</Link>.</li>
+          <li>Add one photo reference that shows the stop and plaque/sign, then enter its measured width.</li>
           <li>Generate the site QR code once if it has not been set up, then add the three published items and publish the stop.</li>
         </ol>
       </section>
@@ -676,7 +683,7 @@ const POIManagement = ({ adminMode = false }) => {
             {landmarkReadiness.hasLandmarkFunFact ? "✓ Whole-site Fun Fact" : "✕ Whole-site Fun Fact"}
           </span>
           <span style={{ color: landmarkReadiness.hasLandmarkVR ? "#4ade80" : "#f87171" }}>
-            {landmarkReadiness.hasLandmarkVR ? "✓ Designer 3D experience" : "✕ Designer 3D experience"}
+            {landmarkReadiness.hasLandmarkVR ? "✓ Model Creator 3D experience" : "✕ Model Creator 3D experience"}
           </span>
           <span style={{ color: landmarkReadiness.hasCompletePoi ? "#4ade80" : "#f87171" }}>
             {landmarkReadiness.hasCompletePoi ? "✓ Published visitor stop with its information" : "✕ Published visitor stop with its information"}
@@ -685,7 +692,7 @@ const POIManagement = ({ adminMode = false }) => {
 
         {!landmarkReadiness.canPublish && (
           <small style={{ color: "#fbbf24", fontSize: 12.5 }}>
-            Publishing this site requires its details, whole-site Information + Quiz + Fun Fact, a Designer 3D experience, and at least one complete visitor stop. Still needed:{" "}
+            Publishing this site requires its details, whole-site Information + Quiz + Fun Fact, a Model Creator 3D experience, and at least one complete visitor stop. Still needed:{" "}
             {landmarkReadiness.missing.join("; ")}.
           </small>
         )}
@@ -736,6 +743,88 @@ const POIManagement = ({ adminMode = false }) => {
                 </option>
               ))}
             </select>
+            <section
+              aria-label="Required site QR code"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 16,
+                flexWrap: "wrap",
+                padding: 16,
+                borderRadius: 10,
+                background: "linear-gradient(135deg, #123b67, #155e75)",
+                border: "1px solid #38bdf8",
+                color: "#e0f2fe",
+              }}
+            >
+              <div style={{ flex: "1 1 220px" }}>
+                <strong style={{ display: "block", fontSize: 16 }}>Step 1: Generate this site’s visitor QR</strong>
+                <small>
+                  Generate the site QR before creating or editing visitor stops. One QR can open every stop at this site.
+                </small>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+                  {!hasSiteQr && (
+                    <button
+                      type="button"
+                      className={commonStyles.btnPrimary}
+                      disabled={!form.landmarkId}
+                      onClick={generateQrCode}
+                    >
+                      Generate site QR
+                    </button>
+                  )}
+                  {hasSiteQr && (
+                    <>
+                      <button
+                        type="button"
+                        className={commonStyles.btnOutline}
+                        onClick={() => downloadQrCode("poi-form-site-qr", "site-visitor-qr")}
+                      >
+                        Download QR
+                      </button>
+                      <button
+                        type="button"
+                        className={commonStyles.btnOutline}
+                        onClick={() => printQrCode(
+                          "poi-form-site-qr",
+                          `${landmarks.find((landmark) => landmark.id === form.landmarkId)?.landmarkName || "Site"} visitor QR`,
+                          landmarks.find((landmark) => landmark.id === form.landmarkId)?.poiQrCode || form.qrCode,
+                        )}
+                      >
+                        Print QR
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+              {hasSiteQr ? (
+                <div style={{ padding: 10, borderRadius: 8, background: "#fff" }}>
+                  <QRCodeCanvas
+                    id="poi-form-site-qr"
+                    value={landmarks.find((landmark) => landmark.id === form.landmarkId)?.poiQrCode || form.qrCode.trim()}
+                    size={132}
+                    includeMargin
+                  />
+                </div>
+              ) : (
+                <small role="status" style={{ color: "#fde68a" }}>
+                  Select a site, then generate its QR to unlock the visitor-stop form.
+                </small>
+              )}
+            </section>
+            <fieldset
+              disabled={!hasSiteQr}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 12,
+                padding: 0,
+                margin: 0,
+                border: 0,
+                minWidth: 0,
+              }}
+            >
             <input
               className={commonStyles.formControl}
               placeholder="Visitor stop name, e.g. Fort entrance"
@@ -767,10 +856,10 @@ const POIManagement = ({ adminMode = false }) => {
                 </option>
               </select>
               <small style={{ display: "block", color: "#888", marginTop: 4 }}>
-                A stop can be published after its two photos, plaque width, and three published information items are ready.
+                Publish only after the combined photo reference, plaque width, and all three published content types are ready.
               </small>
             </div>
-            <label htmlFor="poi-image" style={{ color: "#fff" }}>Photo to help visitors find this stop (required to publish)</label>
+            <label htmlFor="poi-image" style={{ color: "#fff" }}>Photo reference for finding this stop and plaque/AR tracking (required to publish)</label>
             <input
               ref={imageInputRef}
               id="poi-image"
@@ -780,13 +869,13 @@ const POIManagement = ({ adminMode = false }) => {
                 const selected = event.target.files?.[0] || null;
                 if (selected && !["image/png", "image/jpeg", "image/webp"].includes(selected.type)) {
                   setImageFile(null);
-                  setFormError("Choose a PNG, JPG, or WEBP image.");
+                  setFormError("Choose one PNG, JPG, or WEBP reference image.");
                   event.target.value = "";
                   return;
                 }
                 if (selected && selected.size > 10 * 1024 * 1024) {
                   setImageFile(null);
-                  setFormError("POI images must be 10 MB or smaller.");
+                  setFormError("The reference image must be 10 MB or smaller.");
                   event.target.value = "";
                   return;
                 }
@@ -796,44 +885,23 @@ const POIManagement = ({ adminMode = false }) => {
               }}
               style={{ color: "#ccc" }}
             />
-            <small style={{ color: "#888" }}>Show the stop in its real surroundings so visitors know where to go. PNG, JPG, or WEBP, maximum 10 MB.</small>
-            {(imagePreviewUrl || (form.imageUrl && !removeImage)) && (
+            <small style={{ color: "#888" }}>Use one clear photo that shows the stop and plaque/sign. It is reused as both the visitor reference and AR tracking image. PNG, JPG, or WEBP, maximum 10 MB.</small>
+            {(imagePreviewUrl || ((form.imageUrl || form.markerImageUrl) && !removeImage)) && (
               <div>
-                <img src={imagePreviewUrl || form.imageUrl} alt={`Preview of ${form.name || "POI location"}`} style={{ display: "block", maxWidth: "100%", maxHeight: 220, objectFit: "contain", borderRadius: 6 }} />
+                <img src={imagePreviewUrl || form.imageUrl || form.markerImageUrl} alt={`Preview of ${form.name || "visitor stop reference"}`} style={{ display: "block", maxWidth: "100%", maxHeight: 220, objectFit: "contain", borderRadius: 6 }} />
+                {!imageFile && (form.imageFileName || form.markerFileName) && (
+                  <small style={{ display: "block", color: "#888", marginTop: 6 }}>
+                    Current image: {form.imageFileName || form.markerFileName}
+                  </small>
+                )}
                 <button type="button" className={commonStyles.btnCancel} onClick={() => {
                   setImageFile(null);
                   setRemoveImage(true);
+                  updateField("markerWidthMeters", "");
                   if (imageInputRef.current) imageInputRef.current.value = "";
-                }}>Remove image</button>
+                }}>Remove reference image</button>
               </div>
             )}
-            <label htmlFor="poi-marker-image" style={{ color: "#fff" }}>Clear photo of the plaque or sign (required to publish)</label>
-            <input
-              ref={markerImageInputRef}
-              id="poi-marker-image"
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              onChange={(event) => {
-                const selected = event.target.files?.[0] || null;
-                if (selected && !["image/png", "image/jpeg", "image/webp"].includes(selected.type)) {
-                  setMarkerImageFile(null);
-                  setFormError("Choose a PNG, JPG, or WEBP plaque image.");
-                  event.target.value = "";
-                  return;
-                }
-                if (selected && selected.size > 10 * 1024 * 1024) {
-                  setMarkerImageFile(null);
-                  setFormError("Plaque images must be 10 MB or smaller.");
-                  event.target.value = "";
-                  return;
-                }
-                setMarkerImageFile(selected);
-                setRemoveMarkerImage(false);
-                setFormError("");
-              }}
-              style={{ color: "#ccc" }}
-            />
-            <small style={{ color: "#888" }}>Take the photo straight-on, with the whole plaque or sign in view. Visitors point their phone at this image. PNG, JPG, or WEBP, maximum 10 MB.</small>
             <label htmlFor="poi-marker-width" style={{ color: "#fff" }}>Plaque or sign width (metres; required to publish)</label>
             <input
               id="poi-marker-width"
@@ -845,38 +913,42 @@ const POIManagement = ({ adminMode = false }) => {
               value={form.markerWidthMeters}
               onChange={(event) => updateField("markerWidthMeters", event.target.value)}
             />
-            <small style={{ color: "#888" }}>For example, enter 0.30 for a plaque that is 30 cm wide. An image and width are saved together.</small>
-            {(markerImagePreviewUrl || (form.markerImageUrl && !removeMarkerImage)) && (
-              <div>
-                <img src={markerImagePreviewUrl || form.markerImageUrl} alt={`Plaque preview for ${form.name || "visitor stop"}`} style={{ display: "block", maxWidth: "100%", maxHeight: 220, objectFit: "contain", borderRadius: 6, background: "#111" }} />
-                {!markerImageFile && form.markerFileName && <small style={{ display: "block", color: "#888", marginTop: 6 }}>Current plaque image: {form.markerFileName}</small>}
-                <button type="button" className={commonStyles.btnCancel} onClick={() => {
-                  setMarkerImageFile(null);
-                  setRemoveMarkerImage(true);
-                  updateField("markerWidthMeters", "");
-                  if (markerImageInputRef.current) markerImageInputRef.current.value = "";
-                }}>Remove plaque image</button>
-              </div>
-            )}
-            <label style={{ color: "#fff" }}>Site visitor QR code</label>
-            <small style={{ color: "#888" }}>Generate this once for the site. The same code can open any visitor stop at this site, and it is needed before you can save a stop.</small>
-            <button type="button" className={commonStyles.btnOutline} onClick={generateQrCode}>Generate site QR code</button>
-            {form.qrCode.trim() && <div style={{ background: "#fff", padding: 12, width: "fit-content" }}><QRCodeCanvas ref={qrCanvasRef} value={form.qrCode.trim()} size={140} includeMargin /></div>}
-            {!hasSiteQr && <small role="status" style={{ color: "#fbbf24" }}>Generate the site QR code before saving this stop.</small>}
+            <small style={{ color: "#888" }}>Enter the measured plaque/sign width (for example 0.30 for 30 cm). The single photo and width are saved together.</small>
             <div>
               <label style={{ color: "#fff", display: "block", marginBottom: 8 }}>
                 Add information to this visitor stop
               </label>
               <small style={{ display: "block", color: "#888", marginBottom: 6 }}>
-                Select one published Information item, one published Quiz, and one published Fun Fact created for a visitor stop.
+                Assign one published Information item, one published Fun Fact, and one published Quiz created for a visitor stop.
               </small>
+              <div
+                role="list"
+                aria-label="Required visitor stop content"
+                style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}
+              >
+                {requiredPoiContent.map((item) => (
+                  <span
+                    key={item.type}
+                    role="listitem"
+                    style={{
+                      padding: "5px 9px",
+                      borderRadius: 999,
+                      border: `1px solid ${item.ready ? "#4ade80" : "#fbbf24"}`,
+                      color: item.ready ? "#4ade80" : "#fbbf24",
+                      fontSize: 12,
+                    }}
+                  >
+                    {item.ready ? "✓" : "○"} {item.type} · {item.label}
+                  </span>
+                ))}
+              </div>
               {!canPublishPoi && (
                 <small style={{ display: "block", color: "#fbbf24", marginBottom: 6 }}>
                   Still needed to publish: {publicationBlockers.join(" ")}
                 </small>
               )}
               {availableContent.length === 0 ? (
-                <small style={{ color: "#888" }}>No available stop information found. Create it from Visitor Information first.</small>
+                <small style={{ color: "#888" }}>No available stop information found. Create it from Information Management first.</small>
               ) : contents.filter((item) =>
                 getContentScope(item) === "POI" &&
                 (adminMode || ["Information", "Fun Fact", "Quiz"].includes(normalizeContentType(item.type))),
@@ -915,8 +987,7 @@ const POIManagement = ({ adminMode = false }) => {
                           readiness: nextReadiness,
                           contentIds: nextIds,
                           contents,
-                          hasLocationImage,
-                          hasPlaqueImage,
+                          hasReferenceImage,
                           hasSiteQr,
                           markerWidthMeters: form.markerWidthMeters,
                         });
@@ -932,12 +1003,21 @@ const POIManagement = ({ adminMode = false }) => {
                     {limitError && (
                       <small style={{ display: "block", color: "#fbbf24", marginTop: 4 }}>{limitError}</small>
                     )}
+                    {selectedPoiId && (
+                      <Link
+                        to={`/institution/content?poiId=${encodeURIComponent(selectedPoiId)}&contentId=${encodeURIComponent(item.id)}`}
+                        style={{ display: "inline-block", marginTop: 4, color: "#f3d16f", fontSize: 12 }}
+                      >
+                        Edit this item in Information Management
+                      </Link>
+                    )}
                   </div>
                 );
               })}
             </div>
-            <button className={commonStyles.btnPrimary} disabled={saving}>{saving ? "Saving..." : selectedPoiId ? "Save visitor stop changes" : "Save visitor stop"}</button>
+            <button className={commonStyles.btnPrimary} disabled={saving || !hasSiteQr}>{saving ? "Saving..." : selectedPoiId ? "Save visitor stop changes" : "Save visitor stop"}</button>
             {selectedPoiId && <button type="button" className={commonStyles.btnCancel} onClick={resetForm}>Cancel Edit</button>}
+            </fieldset>
           </form>
         )}
         <div>{visibleLandmarks.map((landmark) => {
@@ -974,9 +1054,19 @@ const POIManagement = ({ adminMode = false }) => {
             ) : (
               <div>
                 {landmarkPois.map((poi, index) => {
-                  const poiContent = (Array.isArray(poi.contentIds) ? poi.contentIds : [])
-                    .map((contentId) => availableContent.find((content) => content.id === contentId))
-                    .filter(Boolean);
+                  const poiContentIds = new Set(Array.isArray(poi.contentIds) ? poi.contentIds : []);
+                  const poiContent = contents.filter((content) =>
+                    (poiContentIds.has(content.id) || content.targetId === poi.id) &&
+                    content.institutionId === poi.institutionId &&
+                    getContentScope(content) === "POI",
+                  );
+                  const nextPoiContentType = getNextRequiredContentType(
+                    { ...poi, scope: "POI" },
+                    contents,
+                  );
+                  const incompleteNextPoiContent = poiContent.find(
+                    (content) => normalizeContentType(content.type) === nextPoiContentType,
+                  );
                   const poiStatus = getPoiPublishStatus(poi);
                   const isPublished = poiStatus === "Published";
                   return <div key={poi.id} style={{ paddingTop: index === 0 ? 0 : 12, marginTop: index === 0 ? 0 : 12, borderTop: index === 0 ? "none" : "1px solid #333" }}>
@@ -999,8 +1089,38 @@ const POIManagement = ({ adminMode = false }) => {
                           </span>
                         </div>
                         {poi.markerImageUrl && Number.isFinite(poi.markerWidthMeters) && <div style={{ color: "#4ade80", fontSize: 12, marginTop: 4 }}>Plaque photo and width saved ({poi.markerWidthMeters} m)</div>}
-                        {poiContent.length > 0 && <div style={{ color: "#888", fontSize: 12, marginTop: 4 }}>{poiContent.map((content) => `${content.title} (${content.type})`).join(" • ")}</div>}
-                        {!poiContent.length && <div style={{ color: "#888", fontSize: 12, marginTop: 4 }}>No content assigned</div>}
+                        {poiContent.length > 0 && (
+                          <div style={{ display: "grid", gap: 4, marginTop: 4 }}>
+                            {poiContent.map((content) => (
+                              <Link
+                                key={content.id}
+                                to={`/institution/content?poiId=${encodeURIComponent(poi.id)}&contentId=${encodeURIComponent(content.id)}`}
+                                style={{ color: "#aaa", fontSize: 12 }}
+                              >
+                                Edit {content.type}: {content.title || "Untitled"}
+                              </Link>
+                            ))}
+                          </div>
+                        )}
+                        {!poiContent.length && (
+                          <div style={{ color: "#888", fontSize: 12, marginTop: 4 }}>
+                            No content assigned.{" "}
+                          </div>
+                        )}
+                        {!adminMode && nextPoiContentType && (
+                          incompleteNextPoiContent ? (
+                            <span style={{ display: "block", marginTop: 4, color: "#fbbf24", fontSize: 12 }}>
+                              Complete and publish the existing {nextPoiContentType} item above before continuing.
+                            </span>
+                          ) : (
+                            <Link
+                              to={`/institution/content?poiId=${encodeURIComponent(poi.id)}&type=${encodeURIComponent(nextPoiContentType)}`}
+                              style={{ display: "inline-block", marginTop: 4, color: "#f3d16f", fontSize: 12 }}
+                            >
+                              Create {nextPoiContentType} in Information Management
+                            </Link>
+                          )
+                        )}
                       </div>
                       {!adminMode && (
                         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>

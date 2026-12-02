@@ -12,6 +12,7 @@ import { syncGeneratedInstitutionTour } from "../../lib/generatedTours";
 import { deleteStorageFile } from "../../lib/storageUpload";
 import { getFirebaseErrorMessage } from "../../lib/firebaseErrorMessage";
 import { useOptionalActiveLandmark } from "../../context/ActiveLandmarkContext";
+import { isPoiReadyForFloorPlan } from "../../lib/contentQuality";
 
 const FloorPlan = ({ adminMode = false }) => {
   const activeLandmarkContext = useOptionalActiveLandmark();
@@ -31,6 +32,7 @@ const FloorPlan = ({ adminMode = false }) => {
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [dragStart, setDragStart] = useState(null);
   const [pois, setPois] = useState([]);
+  const [contents, setContents] = useState([]);
   const [landmarks, setLandmarks] = useState([]);
   const [qrMessage, setQrMessage] = useState("");
   const [poiSearch, setPoiSearch] = useState("");
@@ -48,6 +50,7 @@ const FloorPlan = ({ adminMode = false }) => {
       setFloorPlanIsLegacy(false);
       setSelectedLandmarkId("");
       setPois([]);
+      setContents([]);
       setLandmarks([]);
       setMessage("");
       setLoading(false);
@@ -59,11 +62,12 @@ const FloorPlan = ({ adminMode = false }) => {
     setSelectedPoiId("");
     setPlacementMode(false);
     try {
-      const [institutionSnapshot, legacyFloorPlanSnapshot, poiSnapshot, landmarkSnapshot] = await Promise.all([
+      const [institutionSnapshot, legacyFloorPlanSnapshot, poiSnapshot, landmarkSnapshot, contentSnapshot] = await Promise.all([
         getDoc(doc(db, "institutions", id)),
         getDoc(doc(db, "floorPlans", id)),
         getDocs(query(collection(db, "pois"), where("institutionId", "==", id))),
         getDocs(query(collection(db, "landmarks"), where("institutionId", "==", id))),
+        getDocs(query(collection(db, "content"), where("institutionId", "==", id))),
       ]);
       if (version !== floorPlanLoadVersion.current) return;
       if (!institutionSnapshot.exists()) {
@@ -72,6 +76,7 @@ const FloorPlan = ({ adminMode = false }) => {
         setFloorPlanIsLegacy(false);
         setSelectedLandmarkId("");
         setPois([]);
+        setContents([]);
         setLandmarks([]);
         setMessage("This institution no longer exists.");
         return;
@@ -100,6 +105,7 @@ const FloorPlan = ({ adminMode = false }) => {
           ? { id: legacyFloorPlanSnapshot.id, ...legacyFloorPlanSnapshot.data() }
           : null);
       setPois(poiSnapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+      setContents(contentSnapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
       setLandmarks(landmarkItems);
       setMessage(isInstitutionActive(institution)
         ? ""
@@ -471,7 +477,9 @@ const FloorPlan = ({ adminMode = false }) => {
   }
 
   const selectedLandmark = landmarks.find((landmark) => landmark.id === selectedLandmarkId);
-  const visiblePois = pois.filter((poi) => poi.landmarkId === selectedLandmarkId);
+  const visiblePois = pois.filter(
+    (poi) => poi.landmarkId === selectedLandmarkId && isPoiReadyForFloorPlan(poi, contents),
+  );
   const hasCurrentPlanPin = (poi) => Boolean(
     poi.floorPlanPosition &&
     (floorPlanIsLegacy
@@ -486,7 +494,7 @@ const FloorPlan = ({ adminMode = false }) => {
     const selectedInstitution = institutions.find((institution) => institution.id === institutionId);
     const selectedPoi = pois.find((poi) => poi.id === selectedPoiId);
     const landmarkPoiGroups = landmarks.map((landmark) => {
-      const landmarkPois = pois.filter((poi) => poi.landmarkId === landmark.id);
+      const landmarkPois = visiblePois.filter((poi) => poi.landmarkId === landmark.id);
       return {
         landmark,
         pois: landmarkPois,
@@ -494,7 +502,7 @@ const FloorPlan = ({ adminMode = false }) => {
       };
     });
     const knownPoiIds = new Set(landmarkPoiGroups.flatMap((group) => group.pois.map((poi) => poi.id)));
-    const orphanPois = pois.filter((poi) => !knownPoiIds.has(poi.id));
+    const orphanPois = visiblePois.filter((poi) => !knownPoiIds.has(poi.id));
     return (
       <div style={{ padding: 20, color: "#ccc" }}>
         <PageHeader

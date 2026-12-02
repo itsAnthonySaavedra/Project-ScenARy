@@ -102,9 +102,47 @@ export const evaluatePoiReadiness = (contentIds = [], contents = [], isAvailable
   return { canPublish: reasons.length === 0, missingTypes, notReadyItems, reasons };
 };
 
+export const getNextRequiredContentType = (target, contents = []) => {
+  const contentIds = new Set(Array.isArray(target?.contentIds) ? target.contentIds : []);
+  for (const type of ["Information", "Fun Fact", "Quiz"]) {
+    const item = contents.find((content) =>
+      (contentIds.has(content.id) || (target?.id && content.targetId === target.id)) &&
+      (!target?.institutionId || content.institutionId === target.institutionId) &&
+      (!target?.scope || getContentScope(content) === target.scope) &&
+      normalizeContentType(content.type) === type,
+    );
+    if (!item || item.status !== "Published" || !isContentReady(item)) return type;
+  }
+  return "";
+};
+
 export const hasValidCoords = (item) => Number.isFinite(item?.lat) && Number.isFinite(item?.lng);
 
 export const isPoiPublished = (poi) => poi?.status === "Published" || poi?.isPublished === true;
+
+export const isPoiReadyForFloorPlan = (poi, contents = []) => {
+  if (
+    !isPoiPublished(poi) ||
+    !(typeof poi.imageUrl === "string" && poi.imageUrl.trim()) ||
+    !(typeof poi.markerImageUrl === "string" && poi.markerImageUrl.trim()) ||
+    !Number.isFinite(Number(poi.markerWidthMeters)) ||
+    Number(poi.markerWidthMeters) <= 0
+  ) {
+    return false;
+  }
+
+  const assignedContent = (Array.isArray(poi.contentIds) ? poi.contentIds : [])
+    .map((id) => contents.find((item) => item.id === id))
+    .filter((item) =>
+      item &&
+      item.institutionId === poi.institutionId &&
+      getContentScope(item) === "POI" &&
+      item.status === "Published" &&
+      isContentReady(item),
+    );
+  const readyTypes = new Set(assignedContent.map((item) => normalizeContentType(item.type)));
+  return ["Information", "Fun Fact", "Quiz"].every((type) => readyTypes.has(type));
+};
 
 export function evaluateLandmarkReadiness(landmark, {
   contents = [], pois = [], overrideLandmarkContentIds, overrideName, overrideDescription, overrideCoords,

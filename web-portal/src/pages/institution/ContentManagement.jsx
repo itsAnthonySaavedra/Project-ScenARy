@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from "react";
-import { Link } from "react-router-dom";
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   collection,
   onSnapshot,
@@ -12,6 +12,7 @@ import {
   getDoc,
   serverTimestamp,
   arrayUnion,
+  runTransaction,
 } from "firebase/firestore";
 import { getAuth, onAuthStateChanged } from "firebase/auth";
 import { db } from "../../lib/firebase";
@@ -39,6 +40,7 @@ import {
   hasPublishedInstitutionARContent,
   hasReadyLandmarkARContent,
   isContentReady,
+  getNextRequiredContentType,
 } from "../../lib/contentQuality";
 import { createDefaultModelSpawnPoint, normalizeModelSpawnPoint, serializeModelSpawnPoint } from "../../lib/modelSpawnPoint";
 import { getFirebaseErrorMessage } from "../../lib/firebaseErrorMessage";
@@ -57,12 +59,20 @@ const InstituteContentManagement = () => {
   const { currentRole } = useAuth();
   const { activeLandmarkId } = useActiveLandmark();
   const { lockedLandmarkProgress } = useCuratorSetup();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const requestedPoiId = searchParams.get("poiId") || "";
+  const requestedContentId = searchParams.get("contentId") || "";
+  const requestedType = normalizeContentType(searchParams.get("type") || "");
+  const handledPoiContentRoute = useRef("");
   const [contents, setContents] = useState([]);
   const [institutionLandmarks, setInstitutionLandmarks] = useState([]);
   const [assignmentTargets, setAssignmentTargets] = useState([]);
   const [storedSelectedContentIds, setStoredSelectedContentIds] = useState([]);
   const [selectionLandmarkId, setSelectionLandmarkId] = useState("");
   const [selectedTargetId, setSelectedTargetId] = useState("");
+  const [formTargetKey, setFormTargetKey] = useState("");
+  const [contentLandmarkId, setContentLandmarkId] = useState(activeLandmarkId);
   const [bulkMessage, setBulkMessage] = useState("");
   const [assigningContent, setAssigningContent] = useState(false);
   const [scopeFilter, setScopeFilter] = useState("All");
@@ -84,7 +94,6 @@ const InstituteContentManagement = () => {
   const [uploadingModel, setUploadingModel] = useState(false);
   const [modelUploadProgress, setModelUploadProgress] = useState(0);
   const [formCustomData, setFormCustomData] = useState("");
-  const [formNeedsAttention, setFormNeedsAttention] = useState(false);
   const [userInstitutionId, setUserInstitutionId] = useState(null);
   const [isAuthChecking, setIsAuthChecking] = useState(true);
   const [quizQuestions, setQuizQuestions] = useState([createDefaultQuizQuestion()]);
@@ -100,16 +109,24 @@ const InstituteContentManagement = () => {
   const [saveWarning, setSaveWarning] = useState("");
   const [approvalError, setApprovalError] = useState("");
   const [approvingContentId, setApprovingContentId] = useState("");
+  const [modelReviewItem, setModelReviewItem] = useState(null);
+  const [modelReviewDecision, setModelReviewDecision] = useState("");
+  const [modelReviewFeedback, setModelReviewFeedback] = useState("");
+  const [savingModelReview, setSavingModelReview] = useState(false);
   const selectedContentIds =
-    selectionLandmarkId === activeLandmarkId ? storedSelectedContentIds : [];
+    selectionLandmarkId === contentLandmarkId ? storedSelectedContentIds : [];
   const updateSelectedContentIds = (updater) => {
-    setSelectionLandmarkId(activeLandmarkId);
+    setSelectionLandmarkId(contentLandmarkId);
     setStoredSelectedContentIds((current) => {
       const currentSelection =
-        selectionLandmarkId === activeLandmarkId ? current : [];
+        selectionLandmarkId === contentLandmarkId ? current : [];
       return typeof updater === "function" ? updater(currentSelection) : updater;
     });
   };
+
+  useEffect(() => {
+    setContentLandmarkId(activeLandmarkId);
+  }, [activeLandmarkId]);
 
   useEffect(() => {
     const auth = getAuth();
@@ -246,11 +263,19 @@ const InstituteContentManagement = () => {
     };
   }, [userInstitutionId, isAuthChecking]);
 
-  const handleOpenCreateModal = (initialScope = "") => {
+  const handleOpenCreateModal = useCallback((initialScope = "", initialTargetKey = "") => {
     setIsEditMode(false);
     setEditDocId(null);
     setFormTitle("");
     setFormScope(initialScope);
+    const defaultTargetKey = initialTargetKey || (
+      initialScope === "Landmark" && contentLandmarkId
+        ? `landmarks:${contentLandmarkId}`
+        : ""
+    );
+    setFormTargetKey(defaultTargetKey);
+    const defaultTarget = assignmentTargets.find((target) => target.targetKey === defaultTargetKey);
+    setSelectedType(defaultTarget ? getNextRequiredContentType(defaultTarget, contents) : "");
     setFormStatus(initialScope ? "Published" : "Awaiting Content");
     setFormInfoDesc("");
     setFormFacts([""]);
@@ -259,22 +284,22 @@ const InstituteContentManagement = () => {
     setModelSpawnPointEnabled(false);
     setModelFile(null);
     setFormCustomData("");
-    setFormNeedsAttention(false);
     setSelectedType("");
     setQuizQuestions([createDefaultQuizQuestion()]);
     setShuffleQuestions(false);
     setShuffleAnswers(false);
     setFormError("");
     setIsAddModalOpen(true);
-  };
+  }, [assignmentTargets, contentLandmarkId, contents]);
 
-  const handleEditClick = (item) => {
+  const handleEditClick = useCallback((item) => {
     if (isTourPackage(item) || normalizeContentType(item.type) === MODEL_CONTENT_TYPE) return;
     setIsEditMode(true);
     setEditDocId(item.id);
     setFormError("");
     setFormTitle(item.title || "");
     setFormScope(item.scope || item.contentScope || "");
+    setFormTargetKey("");
     setFormStatus(item.status === "Published" ? "Published" : "Awaiting Content");
     setSelectedType(normalizeContentType(item.type || ""));
     setFormFacts(normalizeFunFacts(item.data));
@@ -287,7 +312,6 @@ const InstituteContentManagement = () => {
     setFormCustomData(
       item.data?.customData ? JSON.stringify(item.data.customData, null, 2) : "",
     );
-    setFormNeedsAttention(item.needsAttention === true);
 
     if (item.type === "Information") {
       setFormInfoDesc(item.data?.description || "");
@@ -298,7 +322,7 @@ const InstituteContentManagement = () => {
     }
 
     setIsAddModalOpen(true);
-  };
+  }, []);
 
   const handleDuplicateClick = (item) => {
     if (isTourPackage(item) || normalizeContentType(item.type) === MODEL_CONTENT_TYPE) return;
@@ -306,9 +330,9 @@ const InstituteContentManagement = () => {
     handleOpenCreateModal();
     setFormTitle(`${item.title || "Untitled content"} (copy)`);
     setFormScope(getContentScope(item));
+    setFormTargetKey("");
     setFormStatus("Awaiting Content");
     setSelectedType(normalizeContentType(item.type || ""));
-    setFormNeedsAttention(item.needsAttention === true);
     setFormInfoDesc(data.description || "");
     setFormFacts(normalizeFunFacts(data));
     setFormModelUrl(data.modelUrl || data.modelPath || "");
@@ -323,6 +347,55 @@ const InstituteContentManagement = () => {
       setShuffleAnswers(data.shuffleAnswers === true);
     }
   };
+
+  useEffect(() => {
+    if (!requestedPoiId || !userInstitutionId || isAuthChecking || assignmentTargets.length === 0) return;
+    const routeKey = `${requestedPoiId}:${requestedContentId}:${requestedType}`;
+    if (handledPoiContentRoute.current === routeKey) return;
+    const target = assignmentTargets.find(
+      (item) => item.collectionName === "pois" && item.id === requestedPoiId,
+    );
+    if (!target || target.institutionId !== userInstitutionId.trim()) {
+      handledPoiContentRoute.current = routeKey;
+      setFormError("That visitor stop is not available in your institution.");
+      return;
+    }
+
+    if (requestedContentId) {
+      const item = contents.find((content) => content.id === requestedContentId);
+      if (!item) return;
+      if (getContentScope(item) !== "POI") {
+        handledPoiContentRoute.current = routeKey;
+        setFormError("Only visitor-stop content can be edited from a visitor stop.");
+        return;
+      }
+      handledPoiContentRoute.current = routeKey;
+      handleEditClick(item);
+      return;
+    }
+
+    const nextType = getNextRequiredContentType(target, contents);
+    const initialType = requestedType || nextType || "Information";
+    if (nextType && initialType !== nextType) {
+      handledPoiContentRoute.current = routeKey;
+      setFormError(`Create and publish ${nextType} next for this visitor stop.`);
+      return;
+    }
+
+    handledPoiContentRoute.current = routeKey;
+    handleOpenCreateModal("POI", target.targetKey);
+    setSelectedType(initialType);
+  }, [
+    assignmentTargets,
+    contents,
+    handleEditClick,
+    handleOpenCreateModal,
+    isAuthChecking,
+    requestedContentId,
+    requestedPoiId,
+    requestedType,
+    userInstitutionId,
+  ]);
 
   const handleConfirmDeleteClick = (item) => {
     if (!userInstitutionId || item.institutionId !== userInstitutionId.trim()) {
@@ -410,6 +483,16 @@ const InstituteContentManagement = () => {
       setBulkMessage(`Select items marked for ${getAudienceLabel(target.scope)} to add them here.`);
       return;
     }
+    const requiredType = getNextRequiredContentType(target, contents);
+    if (
+      requiredType &&
+      compatibleIds.some((id) =>
+        normalizeContentType(contents.find((item) => item.id === id)?.type) !== requiredType,
+      )
+    ) {
+      setBulkMessage(`Add and publish ${requiredType} for ${target.name} before attaching the next content type.`);
+      return;
+    }
     const assignedIds = target.contentIds || [];
     const newCompatibleIds = compatibleIds.filter((id) => !assignedIds.includes(id));
     const limitError = getContentAssignmentLimitError(
@@ -465,6 +548,28 @@ const InstituteContentManagement = () => {
       return;
     }
     const existingContent = contents.find((item) => item.id === editDocId);
+    const requestedPoiTarget = requestedPoiId
+      ? assignmentTargets.find((target) => target.collectionName === "pois" && target.id === requestedPoiId)
+      : null;
+    const selectedAssignmentTarget = formTargetKey
+      ? assignmentTargets.find((target) => target.targetKey === formTargetKey)
+      : null;
+    const saveTarget = requestedPoiTarget || selectedAssignmentTarget;
+    if (formTargetKey && !selectedAssignmentTarget) {
+      setFormError("Choose an available site or visitor stop before saving.");
+      return;
+    }
+    if (saveTarget && saveTarget.scope !== formScope) {
+      setFormError(`Choose a ${getAudienceLabel(formScope)} to match this content area.`);
+      return;
+    }
+    if (saveTarget && !isEditMode) {
+      const requiredType = getNextRequiredContentType(saveTarget, contents);
+      if (requiredType && selectedType !== requiredType) {
+        setFormError(`Create and publish ${requiredType} next for ${saveTarget.name}.`);
+        return;
+      }
+    }
     const editingLegacyPoiContent =
       isEditMode &&
       existingContent &&
@@ -490,7 +595,7 @@ const InstituteContentManagement = () => {
       normalizeContentType(selectedType) === MODEL_CONTENT_TYPE &&
       currentRole !== "3d-modeler"
     ) {
-      setFormError("Only a 3D Modeler can upload a VR model.");
+      setFormError("Only a Model Creator can upload a VR model.");
       return;
     }
     if (
@@ -569,11 +674,6 @@ const InstituteContentManagement = () => {
       }
 
       const chosenStatus = formStatus === "Published" ? "Published" : "Awaiting Content";
-      if (chosenStatus === "Published" && formNeedsAttention) {
-        setFormError("Uncheck 'Mark as needs attention' or save as unpublished before publishing.");
-        setLoading(false);
-        return;
-      }
 
       let savedContentId = editDocId;
       if (isEditMode && editDocId) {
@@ -582,7 +682,7 @@ const InstituteContentManagement = () => {
           title: formTitle,
           scope: formScope,
           data: contentData,
-          needsAttention: formNeedsAttention,
+          needsAttention: existingContent?.needsAttention === true,
           status:
             normalizeContentType(selectedType) === MODEL_CONTENT_TYPE
               ? "Awaiting Content"
@@ -606,6 +706,10 @@ const InstituteContentManagement = () => {
           type: selectedType,
           scope: formScope,
           institutionId: userInstitutionId.trim(),
+          ...(saveTarget ? {
+            targetId: saveTarget.id,
+            targetName: saveTarget.name,
+          } : {}),
           status:
             normalizeContentType(selectedType) === MODEL_CONTENT_TYPE
               ? "Awaiting Content"
@@ -616,7 +720,7 @@ const InstituteContentManagement = () => {
                 adminApproved: false,
               }
             : {}),
-          needsAttention: formNeedsAttention,
+          needsAttention: false,
           data: contentData,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -624,6 +728,24 @@ const InstituteContentManagement = () => {
         const createdContent = await addDoc(collection(db, "content"), payload);
         savedContentId = createdContent.id;
         contentSaved = true;
+      }
+
+      let targetAssignmentSaved = true;
+      if (saveTarget && savedContentId) {
+        try {
+          await updateDoc(doc(db, saveTarget.collectionName, saveTarget.id), {
+            contentIds: arrayUnion(savedContentId),
+          });
+        } catch (assignmentError) {
+          targetAssignmentSaved = false;
+          console.error("Content was saved, but its target assignment could not be saved:", assignmentError);
+          setSaveWarning(
+            getFirebaseErrorMessage(
+              assignmentError,
+              "Content was saved, but it could not be assigned to the selected site or visitor stop. Select it in the list and retry the assignment.",
+            ),
+          );
+        }
       }
 
       try {
@@ -660,13 +782,16 @@ const InstituteContentManagement = () => {
       setFormModelSpawnPoint(createDefaultModelSpawnPoint());
       setModelSpawnPointEnabled(false);
       setModelFile(null);
+      setFormTargetKey("");
       setFormCustomData("");
-      setFormNeedsAttention(false);
       setSelectedType("");
       setQuizQuestions([createDefaultQuizQuestion()]);
       setShuffleQuestions(false);
       setShuffleAnswers(false);
       setFormError("");
+      if (requestedPoiId && targetAssignmentSaved) {
+        navigate(`/institution/pois?edit=${encodeURIComponent(requestedPoiId)}`, { replace: true });
+      }
     } catch (error) {
       console.error("Database Transaction Error:", error);
       if (contentSaved) {
@@ -743,6 +868,72 @@ const InstituteContentManagement = () => {
     }
   };
 
+  const openModelReview = (item, decision) => {
+    setModelReviewItem(item);
+    setModelReviewDecision(decision);
+    setModelReviewFeedback("");
+    setApprovalError("");
+  };
+
+  const submitModelReview = async () => {
+    if (!modelReviewItem || !modelReviewFeedback.trim()) {
+      setApprovalError("Add feedback so the Model Creator knows what to do next.");
+      return;
+    }
+    setSavingModelReview(true);
+    setApprovalError("");
+    const curatorId = getAuth().currentUser?.uid || null;
+    const nextStatus = modelReviewDecision === "Rejected" ? "Rejected" : "Changes Requested";
+    try {
+      await runTransaction(db, async (transaction) => {
+        const contentRef = doc(db, "content", modelReviewItem.id);
+        const snapshot = await transaction.get(contentRef);
+        const current = snapshot.exists() ? snapshot.data() : null;
+        if (
+          !current ||
+          current.institutionId !== userInstitutionId ||
+          normalizeContentType(current.type) !== MODEL_CONTENT_TYPE ||
+          current.status !== "Awaiting Curator Approval" ||
+          current.developerApproved !== true
+        ) {
+          throw new Error("This model is no longer awaiting review. Refresh Content Management.");
+        }
+        transaction.update(contentRef, {
+          status: nextStatus,
+          curatorApproved: false,
+          developerApproved: false,
+          developerApprovedAt: null,
+          developerApprovedBy: null,
+          curatorReviewStatus: nextStatus,
+          curatorFeedback: modelReviewFeedback.trim(),
+          curatorReviewedBy: curatorId,
+          curatorReviewedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      });
+      try {
+        await writeAuditLog({
+          actorId: curatorId,
+          actorRole: "institution",
+          action: nextStatus === "Rejected" ? "content.curator-rejected" : "content.curator-changes-requested",
+          entityType: "content",
+          entityId: modelReviewItem.id,
+          metadata: { institutionId: userInstitutionId, feedback: modelReviewFeedback.trim() },
+          throwOnFailure: true,
+        });
+      } catch (auditError) {
+        console.error("Model review was saved, but its audit record could not be written:", auditError);
+        setApprovalError("The review was saved, but its activity record could not be written.");
+      }
+      setModelReviewItem(null);
+    } catch (error) {
+      console.error("Unable to save the model review:", error);
+      setApprovalError(getFirebaseErrorMessage(error, "Unable to save this model review."));
+    } finally {
+      setSavingModelReview(false);
+    }
+  };
+
   const hasReadyARForModel = (item) => {
     if (!item.targetId) return false;
     const modelLandmark = assignmentTargets.find(
@@ -767,7 +958,7 @@ const InstituteContentManagement = () => {
   };
 
   const activeAssignmentTargets = assignmentTargets.filter(
-    (target) => target.id === activeLandmarkId || target.landmarkId === activeLandmarkId,
+    (target) => target.id === contentLandmarkId || target.landmarkId === contentLandmarkId,
   );
   const activeSelectedTargetId = activeAssignmentTargets.some(
     (target) => target.targetKey === selectedTargetId,
@@ -792,13 +983,17 @@ const InstituteContentManagement = () => {
 
   const incompleteCount = activeContents.filter((item) => !isContentReady(item)).length;
   const siteReadiness = getInstitutionContentReadiness(activeContents);
-  const activeDiscussionLandmark = institutionLandmarks.find((item) => item.id === activeLandmarkId);
+  const activeDiscussionLandmark = institutionLandmarks.find((item) => item.id === contentLandmarkId);
   const currentSetupStep = lockedLandmarkProgress?.steps?.[lockedLandmarkProgress.stepIndex];
   const isSiteContentStep = currentSetupStep?.key === "landmarkContent";
   const isVisitorStopContentStep = currentSetupStep?.key === "poi";
   const previewTarget = assignmentTargets.find((item) => item.id === currentContent?.targetId);
   const previewLandmarkId = currentContent?.data?.landmarkId || previewTarget?.landmarkId || currentContent?.targetId;
   const previewLandmark = institutionLandmarks.find((item) => item.id === previewLandmarkId);
+  const formAssignmentTarget = assignmentTargets.find((target) => target.targetKey === formTargetKey);
+  const requiredFormType = !isEditMode && formAssignmentTarget
+    ? getNextRequiredContentType(formAssignmentTarget, contents)
+    : "";
 
   if (isAuthChecking) {
     return (
@@ -812,7 +1007,7 @@ const InstituteContentManagement = () => {
     <div style={{ width: "100%", padding: "20px" }}>
       <PageHeader
         eyebrow="Curator workspace"
-        title="Visitor Information"
+        title="Information Management"
         description="Create the information, fun facts, and quizzes visitors will see across your site or at a specific visitor stop."
       />
       {(isSiteContentStep || isVisitorStopContentStep) && (
@@ -832,23 +1027,24 @@ const InstituteContentManagement = () => {
           </strong>
           <p style={{ margin: "6px 0 12px", color: "#ccc" }}>
             {isSiteContentStep
-              ? "Create and publish an Information item, a Fun Fact, and a Quiz. After creating each item, select it below, choose your active site, and select “Add selected here”."
-              : "Create and publish an Information item, a Fun Fact, and a Quiz for the stop you are setting up. Then return to Visitor Stops to add the photos and connect these items."}
+              ? "Create and publish Information, then a Fun Fact, then a Quiz. Each item is attached to the selected site automatically."
+              : "Create a visitor stop first. From that stop, create and publish Information, then a Fun Fact, then a Quiz; each item will be attached automatically."}
           </p>
-          <button
-            type="button"
-            className={commonStyles.btnPrimary}
-            onClick={() => handleOpenCreateModal(isSiteContentStep ? "Landmark" : "POI")}
-            disabled={!userInstitutionId}
-          >
-            {isSiteContentStep ? "Create site information" : "Create stop information"}
-          </button>
-          {isVisitorStopContentStep && (
+          {isSiteContentStep ? (
+            <button
+              type="button"
+              className={commonStyles.btnPrimary}
+              onClick={() => handleOpenCreateModal("Landmark")}
+              disabled={!userInstitutionId}
+            >
+              Create site information
+            </button>
+          ) : (
             <Link
               to="/institution/pois"
-              style={{ marginLeft: 12, color: "#f3d16f", fontWeight: 700 }}
+              className={commonStyles.btnPrimary}
             >
-              Return to Visitor Stops
+              Create or select a visitor stop
             </Link>
           )}
         </section>
@@ -902,19 +1098,37 @@ const InstituteContentManagement = () => {
       {/* CONTROLS */}
       <div className={tableStyles.controls} style={{ marginBottom: "2rem" }}>
         <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap" }}>
-          <select
-            className={commonStyles.formControl}
-            aria-label="Filter content by area"
-            value={scopeFilter}
-            onChange={(e) => setScopeFilter(e.target.value)}
-          >
-            <option value="All">Whole site and visitor stops</option>
-            {CONTENT_SCOPES.map((scope) => (
-              <option key={scope} value={scope}>
-                {getAudienceLabel(scope)}
-              </option>
+          <label style={{ display: "grid", gap: 5, color: "#ddd" }}>
+            Site
+            <select
+              className={commonStyles.formControl}
+              aria-label="Choose site for information management"
+              value={contentLandmarkId}
+              onChange={(event) => {
+                setContentLandmarkId(event.target.value);
+                setSelectedTargetId("");
+              }}
+            >
+              {institutionLandmarks.map((landmark) => (
+                <option key={landmark.id} value={landmark.id}>
+                  {landmark.landmarkName || landmark.institutionName || "Unnamed site"}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div role="group" aria-label="Filter content by area" style={{ display: "flex", gap: 6, alignItems: "end", flexWrap: "wrap" }}>
+            {["All", ...CONTENT_SCOPES].map((scope) => (
+              <button
+                key={scope}
+                type="button"
+                aria-pressed={scopeFilter === scope}
+                className={scopeFilter === scope ? commonStyles.btnPrimary : commonStyles.btnOutline}
+                onClick={() => setScopeFilter(scope)}
+              >
+                {scope === "All" ? "Whole site + visitor stops" : getAudienceLabel(scope)}
+              </button>
             ))}
-          </select>
+          </div>
           <input
             type="text"
             className={tableStyles.searchBar}
@@ -932,7 +1146,7 @@ const InstituteContentManagement = () => {
       </div>
 
       <p style={{ color: "#888", marginBottom: "1.5rem" }}>
-        Choose where each item belongs: the whole site or one visitor stop. To add an item, select it below, choose the site or stop, then select “Add selected here”.
+        “Whole site” content appears across this site. “One visitor stop” content appears only at the selected stop. Create content and choose its site or stop here, or leave it unassigned and attach it later from the list.
       </p>
 
       {selectedContentIds.length > 0 && (
@@ -997,7 +1211,7 @@ const InstituteContentManagement = () => {
                 <span className="sr-only">Select</span>
               </th>
               <th>Title</th>
-              <th>Institution</th>
+              <th>Linked to</th>
               <th>Type</th>
               <th>Shown at</th>
               <th>Status</th>
@@ -1043,7 +1257,12 @@ const InstituteContentManagement = () => {
                   <td>
                     <span style={{ color: "#4ade80", whiteSpace: "nowrap" }}>
                       <i className="fa-solid fa-link" style={{ marginRight: "0.4rem" }} />
-                      Linked to this institution
+                    {assignmentTargets
+                      .filter((target) =>
+                        (target.contentIds || []).includes(item.id) || item.targetId === target.id,
+                      )
+                      .map((target) => target.name)
+                      .join(", ") || "Not assigned yet"}
                     </span>
                   </td>
                   <td>{item.type}</td>
@@ -1072,6 +1291,11 @@ const InstituteContentManagement = () => {
                     >
                       {item.status}
                     </span>
+                    {item.curatorFeedback && (
+                      <small style={{ display: "block", maxWidth: 240, color: "#fbbf24", marginTop: 4 }}>
+                        Curator feedback: {item.curatorFeedback}
+                      </small>
+                    )}
                   </td>
                   <td>
                     <span
@@ -1132,26 +1356,42 @@ const InstituteContentManagement = () => {
                       {item.type === MODEL_CONTENT_TYPE &&
                         item.status === "Awaiting Curator Approval" &&
                         !item.curatorApproved && (
-                          <button
-                            type="button"
-                            className={commonStyles.btnPrimary}
-                            onClick={() => handleInstitutionApproveModel(item)}
-                            disabled={
-                              approvingContentId === item.id ||
-                              !hasReadyARForModel(item) ||
-                              !isContentReady(item)
-                            }
-                            title={
-                              !hasReadyARForModel(item)
-                                ? "Add complete AR content for this landmark before approving its model"
-                                : !isContentReady(item)
-                                  ? "Complete the model details before approval"
-                                  : "Verify and approve this model"
-                            }
-                          >
-                            {approvingContentId === item.id ? "Publishing..." :
-                              isTourPackage(item) ? "Publish AR and VR" : "Verify and approve"}
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              className={commonStyles.btnPrimary}
+                              onClick={() => handleInstitutionApproveModel(item)}
+                              disabled={
+                                approvingContentId === item.id ||
+                                !hasReadyARForModel(item) ||
+                                !isContentReady(item)
+                              }
+                              title={
+                                !hasReadyARForModel(item)
+                                  ? "Add complete AR content for this landmark before approving its model"
+                                  : !isContentReady(item)
+                                    ? "Complete the model details before approval"
+                                    : "Verify and approve this model"
+                              }
+                            >
+                              {approvingContentId === item.id ? "Publishing..." :
+                                isTourPackage(item) ? "Accept and publish" : "Accept and publish"}
+                            </button>
+                            <button
+                              type="button"
+                              className={commonStyles.btnOutline}
+                              onClick={() => openModelReview(item, "Changes Requested")}
+                            >
+                              Request edits
+                            </button>
+                            <button
+                              type="button"
+                              className={commonStyles.btnCancel}
+                              onClick={() => openModelReview(item, "Rejected")}
+                            >
+                              Reject
+                            </button>
+                          </>
                         )}
                       {item.type === MODEL_CONTENT_TYPE && item.status === "Awaiting Curator Approval" && (
                         <span style={{ color: "#fbbf24" }}>Awaiting Curator verification</span>
@@ -1244,7 +1484,8 @@ const InstituteContentManagement = () => {
                   key={type}
                   value={type}
                   disabled={
-                    type === MODEL_CONTENT_TYPE && !hasPublishedInstitutionARContent(contents)
+                    (type === MODEL_CONTENT_TYPE && !hasPublishedInstitutionARContent(contents)) ||
+                    Boolean(requiredFormType && type !== requiredFormType)
                   }
                 >
                   {type}
@@ -1254,6 +1495,11 @@ const InstituteContentManagement = () => {
             {formScope === "POI" && (
               <small style={{ color: "#888" }}>
                 POIs can use Information, Fun Fact, and Quiz content. VR models remain limited to landmarks.
+              </small>
+            )}
+            {requiredFormType && (
+              <small role="status" style={{ display: "block", color: "#fbbf24", marginTop: 6 }}>
+                Required order: Information, Fun Fact, then Quiz. Create and publish {requiredFormType} next.
               </small>
             )}
             <small style={{ display: "block", color: "#888", marginTop: 6 }}>
@@ -1272,10 +1518,20 @@ const InstituteContentManagement = () => {
               className={commonStyles.formControl}
               value={formScope}
               onChange={(e) => {
-                setFormScope(e.target.value);
+                const nextScope = e.target.value;
+                setFormScope(nextScope);
+                const nextTarget = assignmentTargets.find((target) =>
+                  target.scope === nextScope &&
+                  (target.id === contentLandmarkId || target.landmarkId === contentLandmarkId),
+                );
+                setFormTargetKey(nextTarget?.targetKey || "");
+                const nextType = nextTarget ? getNextRequiredContentType(nextTarget, contents) : "";
+                if (nextType) setSelectedType(nextType);
                 if (
                   !isEditMode &&
-                  e.target.value === "POI" &&
+                  nextScope === "POI" &&
+                  !nextType &&
+                  selectedType &&
                   !["Information", "Fun Fact", "Quiz"].includes(selectedType)
                 ) {
                   setSelectedType("");
@@ -1292,6 +1548,36 @@ const InstituteContentManagement = () => {
             </select>
           </div>
 
+          {!isEditMode && formScope && (
+            <div className={commonStyles.formGroup}>
+              <label htmlFor="institution-content-target">Attach this item to a site or visitor stop</label>
+              <select
+                id="institution-content-target"
+                className={commonStyles.formControl}
+                value={formTargetKey}
+                onChange={(event) => {
+                  const targetKey = event.target.value;
+                  setFormTargetKey(targetKey);
+                  const target = assignmentTargets.find((item) => item.targetKey === targetKey);
+                  const nextType = target ? getNextRequiredContentType(target, contents) : "";
+                  if (nextType) setSelectedType(nextType);
+                }}
+              >
+                <option value="">Save without assigning yet</option>
+                {assignmentTargets
+                  .filter((target) => target.scope === formScope)
+                  .map((target) => (
+                    <option key={target.targetKey} value={target.targetKey}>
+                      {getAudienceLabel(target.scope)}: {target.name}
+                    </option>
+                  ))}
+              </select>
+              <small style={{ color: "#888" }}>
+                The selected target will be linked when you save; you do not need to select the item again afterward.
+              </small>
+            </div>
+          )}
+
           {normalizeContentType(selectedType) !== MODEL_CONTENT_TYPE && (
             <div className={commonStyles.formGroup}>
               <label htmlFor="institution-content-status">Visibility to visitors</label>
@@ -1306,23 +1592,6 @@ const InstituteContentManagement = () => {
               </select>
             </div>
           )}
-
-          <label
-            style={{
-              display: "flex",
-              gap: "0.5rem",
-              alignItems: "center",
-              color: "#fbbf24",
-              margin: "1rem 0",
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={formNeedsAttention}
-              onChange={(e) => setFormNeedsAttention(e.target.checked)}
-            />
-            Mark as needs attention
-          </label>
 
           {selectedType && (
             <div
@@ -1444,19 +1713,6 @@ const InstituteContentManagement = () => {
                 />
               )}
 
-              <div className={commonStyles.formGroup}>
-                <label>Custom Data (JSON)</label>
-                <textarea
-                  className={commonStyles.formControl}
-                  rows={4}
-                  placeholder='{"period":"18th century","materials":["stone"]}'
-                  value={formCustomData}
-                  onChange={(e) => setFormCustomData(e.target.value)}
-                />
-                <small>
-                  Optional extra metadata saved with this content. The portal stores it but does not currently use it in its own display or logic. Leave blank if you do not need it; otherwise enter valid JSON.
-                </small>
-              </div>
             </div>
           )}
 
@@ -1545,6 +1801,52 @@ const InstituteContentManagement = () => {
             )}
           </>
         )}
+      </Modal>
+      <Modal
+        isOpen={Boolean(modelReviewItem)}
+        onClose={() => {
+          if (savingModelReview) return;
+          setModelReviewItem(null);
+          setApprovalError("");
+        }}
+        title={modelReviewDecision === "Rejected" ? "Reject 3D model" : "Request model edits"}
+        actions={
+          <>
+            <button
+              type="button"
+              className={commonStyles.btnCancel}
+              onClick={() => setModelReviewItem(null)}
+              disabled={savingModelReview}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className={commonStyles.btnUpdate}
+              onClick={submitModelReview}
+              disabled={savingModelReview || !modelReviewFeedback.trim()}
+            >
+              {savingModelReview ? "Saving..." : modelReviewDecision === "Rejected" ? "Reject model" : "Send edit request"}
+            </button>
+          </>
+        }
+      >
+        {approvalError && <p role="alert" style={{ color: "#fca5a5" }}>{approvalError}</p>}
+        <p style={{ color: "#ccc" }}>
+          {modelReviewDecision === "Rejected"
+            ? "Explain why this submission is rejected. The Model Creator will see your feedback."
+            : "Describe the changes needed. The Model Creator will see your feedback and can resubmit the model."}
+        </p>
+        <label htmlFor="model-review-feedback">Review feedback</label>
+        <textarea
+          id="model-review-feedback"
+          className={commonStyles.formControl}
+          rows={5}
+          maxLength={2000}
+          value={modelReviewFeedback}
+          onChange={(event) => setModelReviewFeedback(event.target.value)}
+          placeholder="Describe specific issues or changes required"
+        />
       </Modal>
     </div>
   );

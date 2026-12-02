@@ -48,14 +48,31 @@ export async function savePlainModelDraft({
     // The SDK can retry the transaction. The same draft ID already linked
     // by this operation means its first attempt finished.
     if (linked.includes(contentRef.id)) return null;
-    if (landmark.vrDraftContentId || landmark.vrPublishedContentId) {
+    if (landmark.vrPublishedContentId) {
       throw modelAlreadyAssigned();
     }
-    const items = await Promise.all([...new Set(linked)].map((id) => read(doc(db, "content", id))));
-    if (items.some((snapshot) => isModelContentType(record(snapshot)?.type))) {
+    const replaceableDraftId = landmark.vrDraftContentId;
+    let replaceableDraftIds = [];
+    if (replaceableDraftId) {
+      const pointedDraft = record(await read(doc(db, "content", replaceableDraftId)));
+      if (
+        !pointedDraft ||
+        !["Rejected", "Changes Requested", "Archived"].includes(pointedDraft.status)
+      ) {
+        throw modelAlreadyAssigned();
+      }
+      replaceableDraftIds = [replaceableDraftId];
+    }
+    const items = (await Promise.all([...new Set(linked)].map((id) => read(doc(db, "content", id)))))
+      .map(record)
+      .filter((item) => item && isModelContentType(item.type));
+    const replaceableModelIds = [...new Set([...replaceableDraftIds, ...items
+      .filter((item) => ["Rejected", "Changes Requested", "Archived"].includes(item.status))
+      .map(({ id }) => id)])];
+    if (items.some((item) => !replaceableModelIds.includes(item.id))) {
       throw modelAlreadyAssigned();
     }
-    return landmark;
+    return { landmark, replaceableModelIds };
   };
 
   let existingUrl;
@@ -76,8 +93,15 @@ export async function savePlainModelDraft({
       uploaded = await uploadStorageFile(namedFile, `content-models/${institutionId}`, onProgress);
     }
     await runTransaction(db, async (transaction) => {
-      const landmark = await checkDestination((ref) => transaction.get(ref));
-      if (!landmark) return;
+      const destination = await checkDestination((ref) => transaction.get(ref));
+      if (!destination) return;
+      const { landmark, replaceableModelIds } = destination;
+      replaceableModelIds.forEach((id) =>
+        transaction.update(doc(db, "content", id), {
+          status: "Archived",
+          updatedAt: serverTimestamp(),
+        }),
+      );
       transaction.set(contentRef, {
         title,
         type: MODEL_CONTENT_TYPE,
@@ -103,7 +127,13 @@ export async function savePlainModelDraft({
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      transaction.update(landmarkRef, { contentIds: arrayUnion(contentRef.id), updatedAt: serverTimestamp() });
+      transaction.update(landmarkRef, {
+        contentIds: arrayUnion(contentRef.id),
+        ...(landmark.vrDraftContentId && replaceableModelIds.includes(landmark.vrDraftContentId)
+          ? { vrDraftContentId: deleteField() }
+          : {}),
+        updatedAt: serverTimestamp(),
+      });
     });
   } catch (error) {
     if ((!uploaded && file) || !(await recoverModelDraft(error, contentRef, uploaded))) throw error;
@@ -144,10 +174,11 @@ async function assertDraftSlot(landmark, read, contentItems = []) {
   if (!isTourDocumentId(landmark.vrDraftContentId)) return;
   const draft = record(await read(doc(db, "content", landmark.vrDraftContentId)));
   if (draft && isTourPackage(draft) && modelLandmarkId(draft) === landmark.id &&
-    !["Archived", "Published", "Rejected"].includes(draft.status)) {
+    !["Archived", "Published", "Rejected", "Changes Requested"].includes(draft.status)) {
     throw modelAlreadyAssigned("An interactive tour is already awaiting review for this landmark.");
   }
-  return draft?.status === "Rejected" && isTourPackage(draft) && modelLandmarkId(draft) === landmark.id ? draft.id : null;
+  return ["Rejected", "Changes Requested"].includes(draft?.status) &&
+    isTourPackage(draft) && modelLandmarkId(draft) === landmark.id ? draft.id : null;
 }
 
 export async function inspectTourTarget(manifest, options) {
