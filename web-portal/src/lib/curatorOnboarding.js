@@ -97,8 +97,8 @@ export const getLandmarkOnboardingStatus = ({
   const steps = [
     { key: "basics", title: "Check your site details and map location", path: "/institution/landmarks" },
     { key: "landmarkContent", title: "Publish information for the whole site", path: "/institution/content" },
-    { key: "poi", title: "Publish a visitor stop", path: "/institution/pois" },
-    { key: "floorPlan", title: "Upload a site map and place a visitor stop", path: "/institution/floor-plan" },
+    { key: "poi", title: "Publish a point of interest", path: "/institution/pois" },
+    { key: "floorPlan", title: "Upload a site map and place a point of interest", path: "/institution/floor-plan" },
     { key: "vrModel", title: "Review and approve the Model Creator’s 3D experience", path: "/institution/content" },
     { key: "published", title: "Publish the completed site", path: "/institution/landmarks" },
   ];

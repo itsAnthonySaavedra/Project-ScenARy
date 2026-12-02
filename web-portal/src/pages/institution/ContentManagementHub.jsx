@@ -12,7 +12,7 @@ const ContentManagementHub = () => {
           Content Management
         </h2>
         <p style={{ margin: 0, color: "#999" }}>
-          Manage landmark content and the points of interest inside each landmark.
+          Manage whole-site content and the points of interest within each site.
         </p>
       </div>
 
@@ -31,16 +31,15 @@ const ContentManagementHub = () => {
           <div style={{ color: "#d4af37", fontSize: "2rem", marginBottom: "1rem" }}>
             <i className="fa-solid fa-landmark" />
           </div>
-          <h3 style={{ color: "#fff" }}>Landmark Content</h3>
+          <h3 style={{ color: "#fff" }}>Whole-site Content</h3>
           <p style={{ color: "#999", minHeight: "48px" }}>
-            Configure the landmarks created by the administrator, including information,
-            a VR model, quiz, and custom data.
+            Manage each site's details, publishing status, and whole-site information.
           </p>
           <button
             className={commonStyles.btnPrimary}
             onClick={() => navigate("/institution/landmarks")}
           >
-            Manage Landmarks
+            Manage Sites
           </button>
         </section>
 
@@ -53,7 +52,7 @@ const ContentManagementHub = () => {
           </div>
           <h3 style={{ color: "#fff" }}>Floor Plan</h3>
           <p style={{ color: "#999", minHeight: "48px" }}>
-            Upload and preview the institution floor plan for future room and POI interactions.
+            Upload and preview the institution floor plan for future room and point-of-interest interactions.
           </p>
           <button
             className={commonStyles.btnPrimary}
@@ -70,16 +69,15 @@ const ContentManagementHub = () => {
           <div style={{ color: "#d4af37", fontSize: "2rem", marginBottom: "1rem" }}>
             <i className="fa-solid fa-location-dot" />
           </div>
-          <h3 style={{ color: "#fff" }}>POI Content</h3>
+          <h3 style={{ color: "#fff" }}>Point of Interest Content</h3>
           <p style={{ color: "#999", minHeight: "48px" }}>
-            Add artworks, exhibits, or other points of interest under an existing
-            administrator-created landmark.
+            Create and manage points of interest under an existing site.
           </p>
           <button
             className={commonStyles.btnPrimary}
             onClick={() => navigate("/institution/pois")}
           >
-            Manage POIs
+            Manage Points of Interest
           </button>
         </section>
       </div>

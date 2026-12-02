@@ -166,7 +166,7 @@ const Sidebar: React.FC<SidebarProps> = ({ role: initialRole }) => {
     { path: "/admin/dashboard", icon: "fa-chart-line", label: "Dashboard" },
     { path: "/admin/map", icon: "fa-map-location-dot", label: "Map System" },
     { path: "/admin/floor-plan", icon: "fa-map", label: "Floor Plan" },
-    { path: "/admin/pois", icon: "fa-location-dot", label: "POI Management" },
+    { path: "/admin/pois", icon: "fa-location-dot", label: "Points of Interest" },
     { path: "/admin/users", icon: "fa-users", label: "User Management" },
     { path: "/admin/content", icon: "fa-layer-group", label: "View Content" },
     { path: "/admin/activity-logs", icon: "fa-list-check", label: "Activity Logs" },
@@ -181,7 +181,7 @@ const Sidebar: React.FC<SidebarProps> = ({ role: initialRole }) => {
       label: "Information Management",
     },
     { path: "/institution/landmarks", icon: "fa-landmark", label: "Site Details" },
-    { path: "/institution/pois", icon: "fa-location-dot", label: "Visitor Stops" },
+    { path: "/institution/pois", icon: "fa-location-dot", label: "Points of Interest" },
     { path: "/institution/floor-plan", icon: "fa-map", label: "Site Map" },
     {
       path: "/institution/analytics",

@@ -193,7 +193,7 @@ const PublicFloorPlan = () => {
 
       {selectedPoi && (
         <aside style={styles.details}>
-          <p style={styles.eyebrow}>Point of interest</p>
+          <p style={styles.eyebrow}>Point of Interest</p>
           <h2>{selectedPoi.name}</h2>
           {selectedPoi.imageUrl && (
             <img

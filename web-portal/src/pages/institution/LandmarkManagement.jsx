@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { collection, doc, getDoc, getDocs, query, runTransaction, serverTimestamp, updateDoc, where } from "firebase/firestore";
+import { addDoc, collection, doc, getDoc, getDocs, query, runTransaction, serverTimestamp, updateDoc, where } from "firebase/firestore";
 import { getAuth, onAuthStateChanged } from "firebase/auth";
 import { db } from "../../lib/firebase";
 import { deleteStorageFile, uploadStorageFile } from "../../lib/storageUpload";
@@ -57,9 +57,11 @@ const PinPlacementEvents = ({ enabled, onPickCoords }) => {
 };
 
 const LandmarkManagement = () => {
-  const { activeLandmarkId, setActiveLandmarkId } = useActiveLandmark();
+  const { activeLandmarkId, landmarks: contextLandmarks, setActiveLandmarkId } = useActiveLandmark();
   const [institutionId, setInstitutionId] = useState(null);
   const [landmarks, setLandmarks] = useState([]);
+  const [isCreatingLandmark, setIsCreatingLandmark] = useState(false);
+  const [pendingCreatedLandmarkId, setPendingCreatedLandmarkId] = useState("");
   const [pois, setPois] = useState([]);
   const [allContent, setAllContent] = useState([]);
   const [availableContent, setAvailableContent] = useState([]);
@@ -164,6 +166,7 @@ const LandmarkManagement = () => {
   const selectLandmark = useCallback(
     (landmark) => {
       if (!landmark) return;
+      setIsCreatingLandmark(false);
       setSelectedLandmarkId(landmark.id);
       setActiveLandmarkId(landmark.id);
       setFormStatus(landmark.status === "Published" ? "Published" : "Unpublished");
@@ -197,21 +200,49 @@ const LandmarkManagement = () => {
   );
 
   useEffect(() => {
-    if (!activeLandmarkId || selectedLandmarkId === activeLandmarkId) return;
+    if (isCreatingLandmark || pendingCreatedLandmarkId ||
+      !activeLandmarkId || selectedLandmarkId === activeLandmarkId) return;
     const activeLandmark = landmarks.find((item) => item.id === activeLandmarkId);
     if (activeLandmark) selectLandmark(activeLandmark);
-  }, [activeLandmarkId, landmarks, selectLandmark, selectedLandmarkId]);
+  }, [activeLandmarkId, isCreatingLandmark, landmarks, pendingCreatedLandmarkId, selectLandmark, selectedLandmarkId]);
 
   useEffect(() => {
-    if (!selectedLandmarkId && landmarks.length > 0) {
+    if (!isCreatingLandmark && !pendingCreatedLandmarkId && !selectedLandmarkId && landmarks.length > 0) {
       selectLandmark(landmarks[0]);
     }
-  }, [landmarks, selectedLandmarkId, selectLandmark]);
+  }, [isCreatingLandmark, landmarks, pendingCreatedLandmarkId, selectedLandmarkId, selectLandmark]);
+
+  useEffect(() => {
+    if (!pendingCreatedLandmarkId ||
+      !contextLandmarks.some((landmark) => landmark.id === pendingCreatedLandmarkId)) return;
+    setActiveLandmarkId(pendingCreatedLandmarkId);
+    setPendingCreatedLandmarkId("");
+  }, [contextLandmarks, pendingCreatedLandmarkId, setActiveLandmarkId]);
 
   const selectedLandmark = landmarks.find((item) => item.id === selectedLandmarkId);
   const targetLandmark =
-    selectedLandmark || landmarks.find((item) => item.id === activeLandmarkId) || null;
+    isCreatingLandmark ? null : selectedLandmark || landmarks.find((item) => item.id === activeLandmarkId) || null;
   const visibleLandmarks = landmarks.filter((item) => item.id === activeLandmarkId);
+
+  const beginLandmarkCreation = () => {
+    setIsCreatingLandmark(true);
+    setSelectedLandmarkId("");
+    setDraftCoords(null);
+    setFormStatus("Unpublished");
+    setSelectedContentIds([]);
+    setImageFile(null);
+    setForm({
+      name: "",
+      description: "",
+      dayPassPriceCentavos: "",
+      imageUrl: "",
+      imageStoragePath: "",
+      imageFileName: "",
+      imageFileType: "",
+    });
+    setPageError("");
+    setPageNotice("");
+  };
 
   const savedReadiness = evaluateLandmarkReadiness(targetLandmark, { contents: allContent, pois });
   const readiness = evaluateLandmarkReadiness(targetLandmark, {
@@ -375,8 +406,13 @@ const LandmarkManagement = () => {
 
   const saveLandmark = async (event) => {
     event.preventDefault();
-    if (!institutionId || !selectedLandmarkId) {
-      setPageError("Select a landmark before saving.");
+    const creating = isCreatingLandmark;
+    if (!institutionId || (!creating && !selectedLandmarkId)) {
+      setPageError("Select a site before saving.");
+      return;
+    }
+    if (creating && (!draftCoords || !hasValidCoords(draftCoords))) {
+      setPageError("Choose a map location before creating the site.");
       return;
     }
     const name = form.name.trim();
@@ -396,7 +432,7 @@ const LandmarkManagement = () => {
     const nextContentIds = selectedContentIds.filter((contentId) =>
       availableContent.some((item) => item.id === contentId),
     );
-    const nextReadiness = evaluateLandmarkReadiness(selectedLandmark, {
+    const nextReadiness = creating ? null : evaluateLandmarkReadiness(selectedLandmark, {
       contents: allContent,
       pois,
       overrideLandmarkContentIds: nextContentIds,
@@ -405,7 +441,7 @@ const LandmarkManagement = () => {
       overrideCoords: draftCoords,
     });
 
-    if (formStatus === "Published" && !nextReadiness.canPublish) {
+    if (!creating && formStatus === "Published" && !nextReadiness.canPublish) {
       setPageError(
         `Cannot save as Published yet. Missing: ${nextReadiness.missing.join("; ")}.`,
       );
@@ -425,8 +461,10 @@ const LandmarkManagement = () => {
     setSaving(true);
     setPageError("");
     setPageNotice("");
-    const previousStoragePath = form.imageStoragePath;
+    const previousStoragePath = creating ? "" : form.imageStoragePath;
     let uploadedImage = null;
+    let savedLandmarkId = selectedLandmarkId;
+    let landmarkSaved = false;
     try {
       uploadedImage = imageFile
         ? await uploadStorageFile(imageFile, `markers/${institutionId}`)
@@ -435,26 +473,61 @@ const LandmarkManagement = () => {
         draftCoords && Number.isFinite(Number(draftCoords.lat)) && Number.isFinite(Number(draftCoords.lng))
           ? { lat: Number(draftCoords.lat), lng: Number(draftCoords.lng) }
           : {};
-      const isPublished = formStatus === "Published";
-
-      await updateDoc(doc(db, "landmarks", selectedLandmarkId), {
-        landmarkName: name,
-        description,
-        info: { description },
-        dayPassPriceCentavos: form.dayPassPriceCentavos === ""
-          ? null
-          : Math.round(Number(form.dayPassPriceCentavos) * 100),
-        status: formStatus,
-        isPublished,
-        ...(isPublished ? { publishedAt: serverTimestamp() } : { publishedAt: null }),
-        ...coordUpdates,
-        imageUrl: uploadedImage?.url || form.imageUrl,
-        imageStoragePath: uploadedImage?.storagePath || form.imageStoragePath,
-        imageFileName: uploadedImage?.fileName || form.imageFileName,
-        imageFileType: uploadedImage?.fileType || form.imageFileType,
-        contentIds: nextContentIds,
-        updatedAt: serverTimestamp(),
-      });
+      if (creating) {
+        const institutionSnapshot = await getDoc(doc(db, "institutions", institutionId));
+        if (!institutionSnapshot.exists()) {
+          throw new Error("The institution record could not be found. Refresh and try again.");
+        }
+        const institutionName = institutionSnapshot.data().name || institutionSnapshot.data().institutionName || "";
+        const createdLandmark = await addDoc(collection(db, "landmarks"), {
+          ...coordUpdates,
+          institutionId,
+          institutionName,
+          landmarkName: name,
+          description,
+          info: { description },
+          dayPassPriceCentavos: form.dayPassPriceCentavos === ""
+            ? null
+            : Math.round(Number(form.dayPassPriceCentavos) * 100),
+          status: "Unpublished",
+          isPublished: false,
+          publishedAt: null,
+          ...(uploadedImage ? {
+            imageUrl: uploadedImage.url,
+            imageStoragePath: uploadedImage.storagePath,
+            imageFileName: uploadedImage.fileName,
+            imageFileType: uploadedImage.fileType,
+          } : {}),
+          contentIds: nextContentIds,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        savedLandmarkId = createdLandmark.id;
+        landmarkSaved = true;
+        setPendingCreatedLandmarkId(createdLandmark.id);
+        setSelectedLandmarkId(createdLandmark.id);
+      } else {
+        const isPublished = formStatus === "Published";
+        await updateDoc(doc(db, "landmarks", selectedLandmarkId), {
+          landmarkName: name,
+          description,
+          info: { description },
+          dayPassPriceCentavos: form.dayPassPriceCentavos === ""
+            ? null
+            : Math.round(Number(form.dayPassPriceCentavos) * 100),
+          status: formStatus,
+          isPublished,
+          ...(isPublished ? { publishedAt: serverTimestamp() } : { publishedAt: null }),
+          ...coordUpdates,
+          imageUrl: uploadedImage?.url || form.imageUrl,
+          imageStoragePath: uploadedImage?.storagePath || form.imageStoragePath,
+          imageFileName: uploadedImage?.fileName || form.imageFileName,
+          imageFileType: uploadedImage?.fileType || form.imageFileType,
+          contentIds: nextContentIds,
+          updatedAt: serverTimestamp(),
+        });
+        landmarkSaved = true;
+      }
       if (uploadedImage && previousStoragePath && previousStoragePath !== uploadedImage.storagePath) {
         try {
           await deleteStorageFile(previousStoragePath);
@@ -463,8 +536,8 @@ const LandmarkManagement = () => {
         }
       }
     } catch (error) {
-      console.error("Unable to save landmark:", error);
-      if (uploadedImage?.storagePath) {
+      console.error(`Unable to ${creating ? "create" : "save"} site:`, error);
+      if (uploadedImage?.storagePath && !landmarkSaved) {
         try {
           await deleteStorageFile(uploadedImage.storagePath);
         } catch (cleanupError) {
@@ -489,13 +562,13 @@ const LandmarkManagement = () => {
       await writeAuditLog({
         actorId: getAuth().currentUser?.uid,
         actorRole: "institution",
-        action: "landmark.updated",
+        action: creating ? "landmark.created" : "landmark.updated",
         entityType: "landmark",
-        entityId: selectedLandmarkId,
+        entityId: savedLandmarkId,
         metadata: {
           institutionId,
           name,
-          status: formStatus,
+          status: creating ? "Unpublished" : formStatus,
           ...(uploadedImage ? { imageFileName: uploadedImage.fileName } : {}),
         },
         throwOnFailure: true,
@@ -520,11 +593,12 @@ const LandmarkManagement = () => {
       }));
       setImageFile(null);
       await loadData(institutionId);
+      if (creating) setIsCreatingLandmark(false);
     } finally {
       setSaving(false);
     }
     if (warnings.length) setPageError(warnings.join(" "));
-    else setPageNotice("Landmark saved.");
+    else setPageNotice(creating ? "Site created as Unpublished." : "Landmark saved.");
   };
 
   const activePinCoords =
@@ -559,6 +633,34 @@ const LandmarkManagement = () => {
         title="Site Details"
         description="Review your site’s name, visitor overview, map location, and publishing status."
       />
+      {institutionId && (
+        <div style={{ display: "flex", justifyContent: "flex-end", margin: "14px 0" }}>
+          {isCreatingLandmark ? (
+            <button
+              type="button"
+              className={commonStyles.btnOutline}
+              disabled={saving}
+              onClick={() => {
+                setIsCreatingLandmark(false);
+                setSelectedContentIds([]);
+                const activeLandmark = landmarks.find((item) => item.id === activeLandmarkId);
+                if (activeLandmark) selectLandmark(activeLandmark);
+              }}
+            >
+              Cancel new site
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={commonStyles.btnPrimary}
+              disabled={saving || savingPinLocation || updatingStatus}
+              onClick={beginLandmarkCreation}
+            >
+              Add site
+            </button>
+          )}
+        </div>
+      )}
       {pageError && (
         <div role="alert" style={{ color: "#fbbf24", marginBottom: 16 }}>
           {pageError}
@@ -634,13 +736,13 @@ const LandmarkManagement = () => {
                 {savedReadiness.hasLandmarkVR ? "✓ Model Creator 3D experience" : "✕ Model Creator 3D experience missing"}
               </span>
               <span style={{ color: savedReadiness.hasCompletePoi ? "#4ade80" : "#f87171" }}>
-                {savedReadiness.hasCompletePoi ? "✓ Published visitor stop with its information" : "✕ Published visitor stop with its information missing"}
+                {savedReadiness.hasCompletePoi ? "✓ Published point of interest with its information" : "✕ Published point of interest with its information missing"}
               </span>
             </div>
 
             {!savedReadiness.canPublish && (
               <small style={{ color: "#fbbf24", fontSize: 12.5 }}>
-                Publishing this site requires its details, whole-site Information + Quiz + Fun Fact, an approved Model Creator 3D experience, and at least one complete visitor stop. Still needed:{" "}
+                Publishing this site requires its details, whole-site Information + Quiz + Fun Fact, an approved Model Creator 3D experience, and at least one complete point of interest. Still needed:{" "}
                 {savedReadiness.missing.join("; ")}.
               </small>
             )}
@@ -699,7 +801,14 @@ const LandmarkManagement = () => {
             border: "1px solid #39352c",
           }}
         >
-          <h2 style={{ color: "#f3d16f", fontSize: 19, margin: 0 }}>Site details</h2>
+          <h2 style={{ color: "#f3d16f", fontSize: 19, margin: 0 }}>
+            {isCreatingLandmark ? "Create site" : "Site details"}
+          </h2>
+          {isCreatingLandmark && (
+            <p style={{ color: "#aaa", margin: 0, fontSize: 13 }}>
+              New sites are saved as Unpublished. Choose their map location before saving.
+            </p>
+          )}
           {landmarks.length > 1 && (
             <small style={{ color: "#aaa" }}>
               Active site: {selectedLandmark?.landmarkName || selectedLandmark?.institutionName || "None"}.
@@ -850,7 +959,9 @@ const LandmarkManagement = () => {
 
           <div style={{ padding: 12, borderRadius: 10, background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)" }}>
             <label style={{ color: "#fff", display: "block", marginBottom: 6 }}>
-              Pin Location (drag pin or click map anytime)
+              {isCreatingLandmark
+                ? "Pin Location (click the map to place the new site)"
+                : "Pin Location (drag pin or click map anytime)"}
             </label>
             <MapContainer
               key={selectedLandmarkId ? `pin-${selectedLandmarkId}` : "pin-unselected"}
@@ -864,10 +975,10 @@ const LandmarkManagement = () => {
                 attribution="&copy; OpenStreetMap"
               />
               <PinPlacementEvents
-                enabled={Boolean(selectedLandmarkId)}
+                enabled={Boolean(selectedLandmarkId || isCreatingLandmark)}
                 onPickCoords={(coords) => setDraftCoords(coords)}
               />
-              {selectedLandmarkId && (
+              {(selectedLandmarkId || (isCreatingLandmark && draftCoords)) && (
                 <Marker
                   position={activePinCoords}
                   icon={landmarkPinIcon}
@@ -884,7 +995,7 @@ const LandmarkManagement = () => {
                 />
               )}
             </MapContainer>
-            {selectedLandmarkId && draftCoords && (
+            {(selectedLandmarkId || isCreatingLandmark) && draftCoords && (
               <div
                 style={{
                   display: "flex",
@@ -898,14 +1009,18 @@ const LandmarkManagement = () => {
                 <small style={{ color: "#aaa" }}>
                   {Number(draftCoords.lat).toFixed(6)}, {Number(draftCoords.lng).toFixed(6)}
                 </small>
-                <button
-                  type="button"
-                  className={commonStyles.btnOutline}
-                  disabled={saving || savingPinLocation}
-                  onClick={handleSavePinLocation}
-                >
-                  {savingPinLocation ? "Saving pin..." : "Save Pin Position"}
-                </button>
+                {isCreatingLandmark ? (
+                  <small style={{ color: "#f3d16f" }}>Location will be saved with the new site.</small>
+                ) : (
+                  <button
+                    type="button"
+                    className={commonStyles.btnOutline}
+                    disabled={saving || savingPinLocation}
+                    onClick={handleSavePinLocation}
+                  >
+                    {savingPinLocation ? "Saving pin..." : "Save Pin Position"}
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -921,10 +1036,12 @@ const LandmarkManagement = () => {
             }}
           >
             <small style={{ color: "#888" }}>
-              Saves landmark status, info, image, and content links.
+              {isCreatingLandmark
+                ? "Creates an Unpublished site record in landmarks."
+                : "Saves landmark status, info, image, and content links."}
             </small>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {selectedLandmarkId && (
+              {selectedLandmarkId && !isCreatingLandmark && (
                 <button
                   type="button"
                   className={commonStyles.btnOutline}
@@ -937,9 +1054,10 @@ const LandmarkManagement = () => {
               <button
                 type="submit"
                 className={commonStyles.btnPrimary}
-                disabled={saving || savingPinLocation || updatingStatus || !selectedLandmarkId}
+                disabled={saving || savingPinLocation || updatingStatus ||
+                  (isCreatingLandmark ? !draftCoords : !selectedLandmarkId)}
               >
-                {saving ? "Saving..." : "Save Landmark"}
+                {saving ? "Saving..." : isCreatingLandmark ? "Create Unpublished Site" : "Save Landmark"}
               </button>
             </div>
           </div>
@@ -959,10 +1077,10 @@ const LandmarkManagement = () => {
           }}
         >
           <h2 style={{ color: "#f3d16f", fontSize: 19, marginTop: 0, marginBottom: 6 }}>
-            Site and visitor stop summary
+            Site and point-of-interest summary
           </h2>
           <p style={{ color: "#999", fontSize: 13, marginTop: 0, marginBottom: 16 }}>
-            See which visitor stops and whole-site information are currently linked to{" "}
+            See which points of interest and whole-site information are currently linked to{" "}
             <strong style={{ color: "#fff" }}>
               {targetLandmark?.landmarkName || targetLandmark?.institutionName || "your site"}
             </strong>
@@ -981,7 +1099,7 @@ const LandmarkManagement = () => {
                 }}
               >
                 <div style={{ padding: 9, borderRadius: 8, background: "#141210", border: "1px solid #2e2a24" }}>
-                  <div style={{ fontSize: 11, color: "#a8a29e" }}>Visitor stops</div>
+                  <div style={{ fontSize: 11, color: "#a8a29e" }}>Points of Interest</div>
                   <div style={{ fontSize: 20, fontWeight: 700, color: "#f3d16f", marginTop: 4 }}>
                     {landmarkPois.length}
                   </div>
@@ -1002,11 +1120,11 @@ const LandmarkManagement = () => {
 
               <div style={{ padding: 10, borderRadius: 8, background: "#141210", border: "1px solid #2e2a24" }}>
                 <h3 style={{ color: "#fff", fontSize: 14, margin: "0 0 8px" }}>
-                  Visitor stops at this site ({landmarkPois.length})
+                  Points of Interest at this site ({landmarkPois.length})
                 </h3>
                 {landmarkPois.length === 0 ? (
                   <p style={{ color: "#888", fontSize: 13, margin: 0 }}>
-                    No visitor stops yet. Add and publish a complete stop in <strong>Visitor Stops</strong>.
+                    No points of interest yet. Add and publish one in <strong>Points of Interest</strong>.
                   </p>
                 ) : (
                   <ul style={{ margin: 0, paddingLeft: 18, color: "#d6d3d1", fontSize: 13, lineHeight: 1.6 }}>
@@ -1014,7 +1132,7 @@ const LandmarkManagement = () => {
                       const poiComplete = evaluatePoiReadiness(poi.contentIds, allContent).canPublish;
                       return (
                         <li key={poi.id}>
-                          <strong style={{ color: "#fff" }}>{poi.name || "Unnamed POI"}</strong>
+                          <strong style={{ color: "#fff" }}>{poi.name || "Unnamed point of interest"}</strong>
                           <span style={{ color: isPoiPublished(poi) ? "#4ade80" : "#fbbf24", fontSize: 12, marginLeft: 6 }}>
                             · {isPoiPublished(poi) ? "Published" : "Unpublished"}
                           </span>
@@ -1073,7 +1191,7 @@ const LandmarkManagement = () => {
           border: "1px solid #39352c",
         }}
       >
-        <h3 style={{ color: "#f3d16f", marginTop: 0, marginBottom: 12 }}>Active Landmark</h3>
+        <h3 style={{ color: "#f3d16f", marginTop: 0, marginBottom: 12 }}>Sites for this institution</h3>
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16 }}>
           {visibleLandmarks.map((landmark) => {
             const isSelected = selectedLandmarkId === landmark.id;

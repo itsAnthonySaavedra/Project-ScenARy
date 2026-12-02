@@ -99,15 +99,15 @@ const CuratorSetupGate = ({ children }) => {
         </h2>
         <p style={{ margin: 0, color: "#ccc" }}>
           {isPoiContentSupportRoute
-            ? "Create and publish Information, then a Fun Fact, then a Quiz for this visitor stop. The items will be attached automatically. Return to Visitor Stops to add one combined location/plaque photo, enter its measured width, and publish the stop."
+            ? "Create and publish Information, then a Fun Fact, then a Quiz for this point of interest. The items will be attached automatically. Return to Points of Interest to add one combined location/plaque photo, enter its measured width, and publish it."
             : currentStep.key === "basics"
               ? "Your Admin may already have added these details. Review them here; if any information is missing or incorrect, update it if you can or ask your Admin for help."
               : currentStep.key === "landmarkContent"
                 ? "Create and publish Information, then a Fun Fact, then a Quiz for the whole site. Each item will be attached to this site automatically."
                 : currentStep.key === "poi"
-                  ? "Create and publish Information, then a Fun Fact, then a Quiz for each visitor stop. Generate the site QR before creating the stop, then add one combined location/plaque photo and its measured width before publishing."
+                  ? "Create and publish Information, then a Fun Fact, then a Quiz for each point of interest. Generate the site QR before creating one, then add one combined location/plaque photo and its measured width before publishing."
                   : currentStep.key === "floorPlan"
-                    ? "Upload a map or floor plan for this site, then choose the visitor stop and place its marker on the map."
+                    ? "Upload a map or floor plan for this site, then choose a point of interest and place its marker on the map."
                     : currentStep.key === "vrModel"
                       ? "A Model Creator prepares the 3D experience. Accept it, request edits with feedback, or reject it. The site cannot be published until the experience is accepted."
                       : "Complete and save each required item, then publish the site from its readiness panel. Setup stays locked until this site is ready and published."}
@@ -117,7 +117,7 @@ const CuratorSetupGate = ({ children }) => {
             to="/institution/pois"
             style={{ display: "inline-block", marginTop: 12, color: "#f3d16f", fontWeight: 700 }}
           >
-            Return to Visitor Stops
+            Return to Points of Interest
           </Link>
         )}
         <p style={{ margin: ".75rem 0 0", color: "#a8a29e", fontSize: ".85rem" }}>

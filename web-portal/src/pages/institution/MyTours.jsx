@@ -548,7 +548,7 @@ const MyTours = () => {
             {activeTab === "Tour Map" ? (
               <div>
                 <p style={{ color: "#aaa", fontSize: "0.85rem" }}>
-                  Landmarks and their linked POIs for this institution.
+                  Sites and their linked points of interest for this institution.
                 </p>
                 <MapContainer
                   center={[10.3157, 123.8854]}
@@ -568,7 +568,7 @@ const MyTours = () => {
                         <strong>{item.title}</strong>
                         <br />
                         {item.entityType === "POI"
-                          ? `POI linked to ${item.landmarkId || "a landmark"}`
+                          ? `Activity linked to ${item.landmarkId || "a site"}`
                           : "Landmark"}
                       </Popup>
                     </Marker>

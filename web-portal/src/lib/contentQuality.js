@@ -202,7 +202,7 @@ export function evaluateLandmarkReadiness(landmark, {
   if (missingTypes.length) {
     missing.push(`whole-site content missing: ${missingTypes.map((type) => type === MODEL_CONTENT_TYPE ? "3D experience" : type).join(", ")}`);
   }
-  if (!hasCompletePoi) missing.push("at least one published visitor stop with Information, Quiz, and Fun Fact");
+  if (!hasCompletePoi) missing.push("at least one published point of interest with Information, Quiz, and Fun Fact");
 
   return {
     canPublish: missing.length === 0, hasInfo, hasLandmarkInformation, hasLandmarkQuiz,

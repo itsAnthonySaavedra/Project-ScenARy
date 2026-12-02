@@ -51,7 +51,7 @@ export function CuratorSetupProvider({ children }) {
         setPois(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
         markReady("pois");
       },
-      (snapshotError) => handleError("POIs", snapshotError),
+      (snapshotError) => handleError("Points of Interest", snapshotError),
     );
     const unsubscribeFloorPlans = onSnapshot(
       query(

@@ -239,7 +239,7 @@ const FloorPlan = ({ adminMode = false }) => {
       return;
     }
     const title = landmark.landmarkName || landmark.institutionName || "Landmark";
-    printWindow.document.write(`<html><head><title>${title} POI QR Code</title></head><body style="font-family:sans-serif;text-align:center;padding:32px"><h1>${title}</h1><img src="${canvas.toDataURL("image/png")}" alt="QR code for ${title}" /><p>${qrCode}</p><script>window.onload=()=>{window.print();window.close();};</script></body></html>`);
+    printWindow.document.write(`<html><head><title>${title} Site QR Code</title></head><body style="font-family:sans-serif;text-align:center;padding:32px"><h1>${title}</h1><img src="${canvas.toDataURL("image/png")}" alt="QR code for ${title}" /><p>${qrCode}</p><script>window.onload=()=>{window.print();window.close();};</script></body></html>`);
     printWindow.document.close();
     setQrMessage("");
   };
@@ -400,7 +400,7 @@ const FloorPlan = ({ adminMode = false }) => {
         return updatedPoi;
       }));
       setPlacementMode(false);
-      setMessage("POI location saved.");
+      setMessage("Point-of-interest location saved.");
       try {
         await writeAuditLog({
           actorId: getAuth().currentUser?.uid,
@@ -413,11 +413,11 @@ const FloorPlan = ({ adminMode = false }) => {
         });
       } catch (auditError) {
         console.error("POI location was saved, but its audit record could not be written:", auditError);
-        setMessage("POI location saved, but its activity record could not be saved.");
+        setMessage("Point-of-interest location saved, but its activity record could not be saved.");
       }
     } catch (error) {
       console.error("Unable to place POI on floor plan:", error);
-      setMessage(getFirebaseErrorMessage(error, "Unable to save the POI location. Try again."));
+      setMessage(getFirebaseErrorMessage(error, "Unable to save the point-of-interest location. Try again."));
     } finally {
       setSavingMarker(false);
     }
@@ -458,7 +458,7 @@ const FloorPlan = ({ adminMode = false }) => {
       }
     } catch (error) {
       console.error("Unable to remove POI pin:", error);
-      setMessage(getFirebaseErrorMessage(error, "Unable to remove the POI pin. Try again."));
+      setMessage(getFirebaseErrorMessage(error, "Unable to remove the point-of-interest pin. Try again."));
     } finally {
       setSavingMarker(false);
     }
@@ -508,7 +508,7 @@ const FloorPlan = ({ adminMode = false }) => {
         <PageHeader
           eyebrow="Administration"
           title="Floor Plan"
-          description="Select an institution to inspect its floor plan and POIs. This admin view is read-only."
+          description="Select an institution to inspect its floor plan and points of interest. This admin view is read-only."
         />
         <div style={{ marginBottom: 20 }}>
           <label htmlFor="admin-floor-plan-institution" style={{ color: "#ddd" }}>
@@ -531,7 +531,7 @@ const FloorPlan = ({ adminMode = false }) => {
           {selectedInstitution && <p style={{ margin: "10px 0 0", color: "#aaa" }}>Viewing: {institutionName}</p>}
           {institutionId && landmarks.length > 0 && (
             <label htmlFor="admin-floor-plan-landmark" style={{ display: "block", marginTop: 12, color: "#ddd" }}>
-              Landmark
+              Site
               <select
                 id="admin-floor-plan-landmark"
                 value={selectedLandmarkId}
@@ -561,7 +561,7 @@ const FloorPlan = ({ adminMode = false }) => {
           <section className={commonStyles.contentCard} style={{ padding: 16, display: "flex", flexDirection: "column", alignItems: "stretch", gap: 12, minHeight: 0 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
               <h3 style={{ color: "#fff", margin: 0 }}>{floorPlan.name || "Floor plan"}</h3>
-              <span style={{ color: "#999" }}>{placedPois.length} of {visiblePois.length} POIs placed · Read-only</span>
+              <span style={{ color: "#999" }}>{placedPois.length} of {visiblePois.length} points of interest placed · Read-only</span>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(220px, 300px)", gap: 16, alignItems: "start" }}>
               {floorPlan.fileType === "application/pdf" ? (
@@ -575,7 +575,7 @@ const FloorPlan = ({ adminMode = false }) => {
                         key={poi.id}
                         type="button"
                         title={poi.name}
-                        aria-label={`Show POI ${poi.name}`}
+                        aria-label={`Show point of interest ${poi.name}`}
                         onClick={() => setSelectedPoiId(poi.id)}
                         style={{
                           position: "absolute",
@@ -601,10 +601,10 @@ const FloorPlan = ({ adminMode = false }) => {
                   </div>
                 </div>
               )}
-              <aside aria-label="Points of interest and QR codes" style={{ maxHeight: "min(70vh, 700px)", overflowY: "auto", padding: 12, border: "1px solid #333", borderRadius: 8, background: "#171717" }}>
-                <h4 style={{ color: "#fff", margin: "0 0 10px" }}>Landmarks &amp; POIs ({pois.length})</h4>
+              <aside aria-label="Points of Interest and QR codes" style={{ maxHeight: "min(70vh, 700px)", overflowY: "auto", padding: 12, border: "1px solid #333", borderRadius: 8, background: "#171717" }}>
+                <h4 style={{ color: "#fff", margin: "0 0 10px" }}>Sites &amp; Points of Interest ({pois.length})</h4>
                 {landmarkPoiGroups.length === 0 && pois.length === 0 ? (
-                  <p style={{ color: "#888", margin: 0 }}>No landmarks or POIs for this institution.</p>
+                  <p style={{ color: "#888", margin: 0 }}>No sites or points of interest for this institution.</p>
                 ) : (
                   <div style={{ display: "grid", gap: 8 }}>
                     {landmarkPoiGroups.map(({ landmark, pois: landmarkPois, qrCode }) => {
@@ -612,7 +612,7 @@ const FloorPlan = ({ adminMode = false }) => {
                       return (
                         <section key={landmark.id} style={{ padding: 10, border: "1px solid #333", borderRadius: 6, background: "#202020" }}>
                           <strong style={{ color: "#d4af37" }}>{landmark.landmarkName || landmark.institutionName || "Unnamed landmark"}</strong>
-                          <p style={{ color: "#888", fontSize: 12, margin: "3px 0 8px" }}>Shared landmark POI QR</p>
+                          <p style={{ color: "#888", fontSize: 12, margin: "3px 0 8px" }}>Shared site QR</p>
                           {qrCode ? (
                             <>
                               <div style={{ display: "flex", justifyContent: "center", padding: 10, background: "#fff", width: "fit-content", borderRadius: 4 }}>
@@ -628,7 +628,7 @@ const FloorPlan = ({ adminMode = false }) => {
                             <p style={{ color: "#888", fontSize: 12, margin: 0 }}>No shared QR has been generated for this landmark.</p>
                           )}
                           {landmarkPois.length === 0 ? (
-                            <p style={{ color: "#888", fontSize: 12, margin: "10px 0 0" }}>No POIs under this landmark.</p>
+                            <p style={{ color: "#888", fontSize: 12, margin: "10px 0 0" }}>No points of interest at this site.</p>
                           ) : (
                             <div style={{ display: "grid", gap: 6, marginTop: 10 }}>
                               {landmarkPois.map((poi) => {
@@ -655,10 +655,10 @@ const FloorPlan = ({ adminMode = false }) => {
                                   >
                                     <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
                                       <span style={{ color: "#d4af37", minWidth: 18 }}>{poiNumber || "–"}</span>
-                                      <span>{poi.name || "Unnamed POI"}</span>
+                                      <span>{poi.name || "Unnamed point of interest"}</span>
                                     </span>
                                     <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                                      {poi.imageUrl && <img src={poi.imageUrl} alt={`Location reference for ${poi.name || "POI"}`} style={{ width: 48, height: 40, objectFit: "cover", borderRadius: 4 }} />}
+                                      {poi.imageUrl && <img src={poi.imageUrl} alt={`Location reference for ${poi.name || "point of interest"}`} style={{ width: 48, height: 40, objectFit: "cover", borderRadius: 4 }} />}
                                       <small style={{ color: "#999", whiteSpace: "nowrap" }}>{poiNumber ? "On map" : "Not placed"}</small>
                                     </span>
                                   </button>
@@ -671,12 +671,12 @@ const FloorPlan = ({ adminMode = false }) => {
                     })}
                     {orphanPois.length > 0 && (
                       <section style={{ padding: 10, border: "1px solid #704b27", borderRadius: 6, background: "#241d16" }}>
-                        <strong style={{ color: "#fbbf24" }}>POIs without a landmark</strong>
+                        <strong style={{ color: "#fbbf24" }}>Points of Interest without a site</strong>
                         {orphanPois.map((poi) => (
                           <button key={poi.id} type="button" onClick={() => setSelectedPoiId(poi.id)} style={{ display: "block", width: "100%", marginTop: 6, padding: 8, textAlign: "left", color: "#eee", background: "#292929", border: "1px solid #3a3a3a", borderRadius: 6, cursor: "pointer" }}>
                             <span style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                              <span>{poi.name || "Unnamed POI"} · {poi.floorPlanPosition ? "On map" : "Not placed"}</span>
-                              {poi.imageUrl && <img src={poi.imageUrl} alt={`Location reference for ${poi.name || "POI"}`} style={{ width: 48, height: 40, objectFit: "cover", borderRadius: 4 }} />}
+                              <span>{poi.name || "Unnamed point of interest"} · {poi.floorPlanPosition ? "On map" : "Not placed"}</span>
+                              {poi.imageUrl && <img src={poi.imageUrl} alt={`Location reference for ${poi.name || "point of interest"}`} style={{ width: 48, height: 40, objectFit: "cover", borderRadius: 4 }} />}
                             </span>
                           </button>
                         ))}
@@ -689,11 +689,11 @@ const FloorPlan = ({ adminMode = false }) => {
             {selectedPoi?.imageUrl && (
               <figure style={{ margin: 0, padding: 12, border: "1px solid #333", borderRadius: 8, background: "#171717" }}>
                 <figcaption style={{ color: "#fff", marginBottom: 8 }}>
-                  Location image · {selectedPoi.name || "Unnamed POI"}
+                  Location image · {selectedPoi.name || "Unnamed point of interest"}
                 </figcaption>
                 <img
                   src={selectedPoi.imageUrl}
-                  alt={`Location reference for ${selectedPoi.name || "POI"}`}
+                  alt={`Location reference for ${selectedPoi.name || "point of interest"}`}
                   style={{ display: "block", maxWidth: "100%", maxHeight: 420, objectFit: "contain", borderRadius: 6 }}
                 />
               </figure>
@@ -701,7 +701,7 @@ const FloorPlan = ({ adminMode = false }) => {
             {qrMessage && <p role="status" style={{ margin: 0, color: "#fbbf24" }}>{qrMessage}</p>}
             {selectedPoiId && pois.some((poi) => poi.id === selectedPoiId) && (
               <p role="status" style={{ margin: 0, color: "#ddd" }}>
-                Selected: {pois.find((poi) => poi.id === selectedPoiId)?.name || "Unnamed POI"}
+                Selected: {pois.find((poi) => poi.id === selectedPoiId)?.name || "Unnamed point of interest"}
                 {!pois.find((poi) => poi.id === selectedPoiId)?.floorPlanPosition && " (not placed on the floor plan)"}
               </p>
             )}
@@ -716,7 +716,7 @@ const FloorPlan = ({ adminMode = false }) => {
       <PageHeader
         eyebrow="Experience design"
         title="Site Map"
-        description="Choose the active site, upload its map or floor plan, then mark where each visitor stop is located."
+        description="Choose the active site, upload its map or floor plan, then mark where each point of interest is located."
       />
       {landmarks.length > 0 && (
         <label htmlFor="curator-floor-plan-landmark" style={{ display: "block", maxWidth: 420, marginBottom: 16, color: "#fff" }}>
@@ -760,24 +760,24 @@ const FloorPlan = ({ adminMode = false }) => {
           {floorPlan ? floorPlan.fileType === "application/pdf" ? <iframe title="Uploaded floor plan" src={floorPlan.url} style={{ width: "100%", height: 600, border: "1px solid #444", background: "#fff" }} /> : <>
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
               <select className={commonStyles.formControl} value={selectedPoiId} onChange={(event) => setSelectedPoiId(event.target.value)} style={{ width: "auto", minWidth: 220, padding: 8, colorScheme: "dark" }}>
-                <option value="">Select a visitor stop to place or move</option>
+                <option value="">Select a point of interest to place or move</option>
                 {visiblePois.map((poi) => <option key={poi.id} value={poi.id}>{poi.name}</option>)}
               </select>
               <button type="button" className={commonStyles.btnPrimary} disabled={!selectedPoiId || savingMarker} onClick={() => setPlacementMode((current) => !current)}>
-                  {placementMode ? "Click the map..." : placedPois.some((poi) => poi.id === selectedPoiId) ? "Move stop marker" : "Place stop marker"}
+                  {placementMode ? "Click the map..." : placedPois.some((poi) => poi.id === selectedPoiId) ? "Move point-of-interest marker" : "Place point-of-interest marker"}
               </button>
                 <button type="button" className={commonStyles.btnOutline} disabled={!selectedPoiId || savingMarker || !placedPois.some((poi) => poi.id === selectedPoiId)} onClick={removeSelectedPoiPin}>
                   Remove pin
                 </button>
-              {visiblePois.length === 0 && <small style={{ color: "#888" }}>Create visitor stops for this site first, then place them here.</small>}
+              {visiblePois.length === 0 && <small style={{ color: "#888" }}>Create points of interest for this site first, then place them here.</small>}
             </div>
-            <section aria-label="Visitor stops without a map marker" style={{ marginBottom: 12, padding: 12, border: "1px solid #444", background: "#171717" }}>
+            <section aria-label="Points of Interest without a map marker" style={{ marginBottom: 12, padding: 12, border: "1px solid #444", background: "#171717" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
-                <strong style={{ color: "#fff" }}>Stops without a map marker <span style={{ color: "#d4af37" }}>({unplacedPois.length})</span></strong>
-                <input type="search" aria-label="Search stops without a map marker" placeholder="Search visitor stops" value={poiSearch} onChange={(event) => setPoiSearch(event.target.value)} style={{ minWidth: 220, padding: 8 }} />
+                <strong style={{ color: "#fff" }}>Points of Interest without a map marker <span style={{ color: "#d4af37" }}>({unplacedPois.length})</span></strong>
+                <input type="search" aria-label="Search points of interest without a map marker" placeholder="Search points of interest" value={poiSearch} onChange={(event) => setPoiSearch(event.target.value)} style={{ minWidth: 220, padding: 8 }} />
               </div>
-              {matchingUnplacedPois.length === 0 ? <small style={{ color: "#888" }}>{unplacedPois.length ? "No unplaced POIs match this search." : "All POIs have been placed."}</small> : <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {matchingUnplacedPois.map((poi) => <button key={poi.id} type="button" className={commonStyles.btnOutline} onClick={() => { setSelectedPoiId(poi.id); setPlacementMode(true); }}>{poi.name || "Unnamed visitor stop"} · Place</button>)}
+              {matchingUnplacedPois.length === 0 ? <small style={{ color: "#888" }}>{unplacedPois.length ? "No unplaced points of interest match this search." : "All points of interest have been placed."}</small> : <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {matchingUnplacedPois.map((poi) => <button key={poi.id} type="button" className={commonStyles.btnOutline} onClick={() => { setSelectedPoiId(poi.id); setPlacementMode(true); }}>{poi.name || "Unnamed point of interest"} · Place</button>)}
               </div>}
             </section>
             <div onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={() => setDragStart(null)} onPointerCancel={() => setDragStart(null)} style={{ display: "flex", justifyContent: "center", alignItems: "center", width: "100%", height: 600, overflow: "hidden", background: "#f5f5f5", border: placementMode ? "2px solid #d4af37" : "1px solid #444", cursor: placementMode ? "crosshair" : dragStart ? "grabbing" : "grab", touchAction: "none" }}>

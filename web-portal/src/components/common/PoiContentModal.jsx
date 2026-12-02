@@ -31,14 +31,14 @@ const PoiContentModal = ({ institutionId, poi, type, contents, onClose, onSaved 
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (!institutionId || !poi?.id || !["Information", "Fun Fact", "Quiz"].includes(type)) {
-      setError("This visitor stop or content type is unavailable. Refresh and try again.");
+      setError("This point of interest or content type is unavailable. Refresh and try again.");
       return;
     }
 
     const target = { ...poi, scope: "POI" };
     const expectedType = getNextRequiredContentType(target, contents);
     if (expectedType !== type) {
-      setError(`The next required item for this visitor stop is ${expectedType || "already complete"}. Refresh the page and continue there.`);
+      setError(`The next required item for this point of interest is ${expectedType || "already complete"}. Refresh the page and continue there.`);
       return;
     }
 
@@ -110,7 +110,7 @@ const PoiContentModal = ({ institutionId, poi, type, contents, onClose, onSaved 
       });
       await batch.commit();
       setSaved(true);
-      setNotice(`${type} was published and attached to ${poi.name || "this visitor stop"}.`);
+      setNotice(`${type} was published and attached to ${poi.name || "this point of interest"}.`);
       await onSaved();
 
       try {
@@ -146,7 +146,7 @@ const PoiContentModal = ({ institutionId, poi, type, contents, onClose, onSaved 
     <Modal
       isOpen
       onClose={handleClose}
-      title={`Add ${type} to ${poi?.name || "visitor stop"}`}
+      title={`Add ${type} to ${poi?.name || "point of interest"}`}
       size="wide"
       actions={(
         <>
@@ -172,7 +172,7 @@ const PoiContentModal = ({ institutionId, poi, type, contents, onClose, onSaved 
             color: "#ddd",
           }}
         >
-          This {type} will be published and attached to <strong>{poi?.name || "this visitor stop"}</strong>.
+          This {type} will be published and attached to <strong>{poi?.name || "this point of interest"}</strong>.
           The content type and destination are fixed for this step.
         </div>
         {!saved && (

@@ -182,7 +182,7 @@ const InstituteDashboard = () => {
         datasets: [{ data: contentTypes.map((type) => dashboard.byType[type] || 0), backgroundColor: ["#d4af37", "#5f8f88", "#bb8066", "#756f69"], borderWidth: 0 }],
     };
     const inventoryData = {
-        labels: ["Content", "Published", "Landmarks", "POIs", "Interactions"],
+        labels: ["Content", "Published", "Sites", "Points of Interest", "Interactions"],
         datasets: [{ label: "Total", data: [dashboard.content, dashboard.published, dashboard.landmarks, dashboard.pois, dashboard.interactions], backgroundColor: ["#d4af37", "#e0c875", "#5f8f88", "#bb8066", "#756f69"], borderRadius: 5, barThickness: 24 }],
     };
     const institutionName = dashboard.institution?.name || "Your institution";
@@ -216,7 +216,7 @@ const InstituteDashboard = () => {
                     ["Content items", dashboard.content, "fa-layer-group"],
                     ["Published", dashboard.published, "fa-circle-check"],
                     ["Landmarks", dashboard.landmarks, "fa-landmark"],
-                    ["POIs", dashboard.pois, "fa-location-dot"],
+                    ["Points of Interest", dashboard.pois, "fa-location-dot"],
                     ["User interactions", dashboard.interactions, "fa-hand-pointer"],
                     ["Average rating", ratingStats.average === null ? "-" : `${ratingStats.average.toFixed(1)} / 5`, "fa-star"],
                     [`Recorded pass revenue (${dashboard.revenueCount} passes)`, revenueValue, "fa-money-bill-wave"],

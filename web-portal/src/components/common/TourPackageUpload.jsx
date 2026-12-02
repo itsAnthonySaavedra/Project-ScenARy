@@ -11,6 +11,7 @@ export default function TourPackageUpload({
   onSaved,
   allowedInstitutionId = null,
   modelerUid = null,
+  revisionSource = null,
 }) {
   const fileId = useId();
   const titleId = useId();
@@ -36,9 +37,16 @@ export default function TourPackageUpload({
       if (allowedInstitutionId && destination.institutionId !== allowedInstitutionId) {
         throw new Error("This Model Creator account can only upload tours for its assigned institution.");
       }
+      const sourceLandmarkId = revisionSource?.data?.landmarkId || revisionSource?.targetId;
+      if (revisionSource && (destination.landmark.id !== sourceLandmarkId ||
+        destination.institutionId !== revisionSource.institutionId)) {
+        throw new Error("Choose a tour ZIP for the same landmark as the model revision.");
+      }
       setTour(parsed);
       setTarget(destination);
-      setTitle(`${destination.landmark.landmarkName || destination.landmark.institutionName || "Landmark"} virtual tour`);
+      setTitle(revisionSource?.title
+        ? `${revisionSource.title} (revision)`
+        : `${destination.landmark.landmarkName || destination.landmark.institutionName || "Landmark"} virtual tour`);
     } catch (failure) {
       setError(getFirebaseErrorMessage(failure, failure.message || "Unable to check the tour ZIP."));
     } finally {
@@ -56,6 +64,7 @@ export default function TourPackageUpload({
       const saved = await saveTourDraft(tour, target, title, setProgress, {
         modelerUid,
         allowedInstitutionId,
+        revisionOf: revisionSource?.id || null,
       });
       onSaved(saved);
     } catch (failure) {
@@ -75,7 +84,7 @@ export default function TourPackageUpload({
         <div className={styles.formGroup}>
           <label htmlFor={fileId}>Unity tour ZIP</label>
           <input id={fileId} type="file" accept=".zip,application/zip" onChange={chooseFile} disabled={checking || saving} />
-          {checking && <p role="status">Checking the ZIP, landmark, and linked POIs…</p>}
+          {checking && <p role="status">Checking the ZIP, site, and linked points of interest…</p>}
           {tour && <small>{tour.name}</small>}
         </div>
         {target && (
@@ -89,7 +98,11 @@ export default function TourPackageUpload({
             <ul>
               {target.stops.map((stop) => <li key={stop.anchor}>{stop.anchor} → {stop.name}</li>)}
             </ul>
-            <p>The Model Creator technical approval is recorded on submission. The Curator verifies and publishes the AR/VR pair.</p>
+            <p>
+              {revisionSource
+                ? "The current published version stays live while the Curator reviews this revision."
+                : "The Model Creator technical approval is recorded on submission. The Curator verifies and publishes the AR/VR pair."}
+            </p>
           </>
         )}
         {error && <p role="alert" style={{ color: "#fca5a5" }}>{error}</p>}

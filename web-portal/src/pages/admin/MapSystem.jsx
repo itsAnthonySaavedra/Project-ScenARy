@@ -455,7 +455,7 @@ const MapSystem = () => {
                           <span>📍 {experience.title}</span>
                           <span style={{ color: "#C19A4B" }}>
                             {experience.isReleased
-                              ? `${experience.poiCount} POIs · ${experience.contentItems.length} items`
+                              ? `${experience.poiCount} points of interest · ${experience.contentItems.length} items`
                               : "AR / VR pair pending"}
                           </span>
                         </div>

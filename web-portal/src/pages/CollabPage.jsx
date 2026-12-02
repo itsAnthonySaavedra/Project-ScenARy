@@ -161,7 +161,7 @@ export default function CollabPage() {
             </div>
             <div className={styles.contentDetails}>
               <p className={styles.contentDescription}>
-                Present landmarks, historical points of interest, and stories with clear context for visitors. Curators provide site details and reference materials while our team handles spatial and 3D production.
+                Present landmarks, points of interest, and stories with clear context for visitors. Curators provide site details and reference materials while our team handles spatial and 3D production.
               </p>
             </div>
           </div>
@@ -248,7 +248,7 @@ export default function CollabPage() {
               </span>
               <h4 style={{ margin: "1rem 0 0.5rem", color: "#fff" }}>Site &amp; AR Build</h4>
               <p style={{ color: "var(--color-text-muted)", fontSize: "0.85rem" }}>
-                Add site details and POIs while our team prepares needed 3D and AR assets.
+                Add site details and points of interest while our team prepares needed 3D and AR assets.
               </p>
             </div>
 

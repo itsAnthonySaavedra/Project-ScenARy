@@ -298,7 +298,7 @@ const InstituteAnalytics = () => {
             <i className="fa-solid fa-location-dot" style={{ width: "auto", height: "auto" }}></i>
           </div>
           <div className={dashboardStyles.statInfo}>
-            <h3>POIs</h3>
+            <h3>Points of Interest</h3>
             <div className={dashboardStyles.value}>{analytics.pois}</div>
           </div>
         </div>

@@ -155,7 +155,7 @@ const Dashboard: React.FC = () => {
     ["Content items", data.content.length, "fa-layer-group"],
     ["Published content", published, "fa-circle-check"],
     ["Landmarks", data.landmarks, "fa-landmark"],
-    ["POIs", data.pois, "fa-location-dot"],
+    ["Points of Interest", data.pois, "fa-location-dot"],
   ];
 
   return (

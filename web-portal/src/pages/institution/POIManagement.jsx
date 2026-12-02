@@ -112,7 +112,7 @@ const POIManagement = ({ adminMode = false }) => {
       if (version !== poiLoadVersion.current) return;
       console.error("Unable to load POI management data:", error);
       setPoiLoadError(
-        getFirebaseErrorMessage(error, "Unable to load POI data. Check your connection and try again."),
+        getFirebaseErrorMessage(error, "Unable to load points of interest. Check your connection and try again."),
       );
     } finally {
       if (version === poiLoadVersion.current) setLoading(false);
@@ -126,7 +126,7 @@ const POIManagement = ({ adminMode = false }) => {
       downloadPoiCatalog(catalog);
     } catch (error) {
       console.error("Unable to start POI export:", error);
-      setPoiExportError("Couldn't start the POI download. Check browser downloads and try Export POIs for Unity again.");
+      setPoiExportError("Couldn't start the Points of Interest download. Check browser downloads and try Export Points of Interest for Unity again.");
     }
   };
 
@@ -157,7 +157,7 @@ const POIManagement = ({ adminMode = false }) => {
     } catch (error) {
       console.error("Unable to initialize POI management:", error);
       setFormError(
-        getFirebaseErrorMessage(error, "Unable to load POI management. Refresh and try again."),
+        getFirebaseErrorMessage(error, "Unable to load Points of Interest. Refresh and try again."),
       );
       setLoading(false);
     }
@@ -251,7 +251,7 @@ const POIManagement = ({ adminMode = false }) => {
   const generateLandmarkPoiQr = async (landmarkId = form.landmarkId) => {
     if (adminMode) return;
     if (!landmarkId) {
-      setFormError("Select a landmark before generating the shared POI QR.");
+      setFormError("Select a site before generating its shared QR code.");
       return;
     }
     const id = crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -278,7 +278,7 @@ const POIManagement = ({ adminMode = false }) => {
     } catch (error) {
       console.error("Unable to save the landmark POI QR:", error);
       setFormError(
-        getFirebaseErrorMessage(error, "Unable to save the landmark POI QR."),
+        getFirebaseErrorMessage(error, "Unable to save the site QR code."),
       );
     }
   };
@@ -339,7 +339,7 @@ const POIManagement = ({ adminMode = false }) => {
     if (poi) {
       editPoi(poi);
     } else {
-      setFormError("The visitor stop could not be opened. It may have been removed or belongs to another site.");
+      setFormError("The point of interest could not be opened. It may have been removed or belong to another site.");
     }
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
@@ -364,7 +364,7 @@ const POIManagement = ({ adminMode = false }) => {
     } catch (error) {
       console.error("Unable to remove POI:", error);
       setFormError(
-        getFirebaseErrorMessage(error, "Unable to remove the POI. Please try again."),
+        getFirebaseErrorMessage(error, "Unable to remove the point of interest. Please try again."),
       );
       return;
     }
@@ -395,7 +395,7 @@ const POIManagement = ({ adminMode = false }) => {
     if (selectedPoiId === poi.id) resetForm();
     await loadData(institutionId);
     if (warnings.length) {
-      setFormError(`Visitor stop removed. ${warnings.join(" ")}`);
+      setFormError(`Point of interest removed. ${warnings.join(" ")}`);
     }
   };
 
@@ -405,11 +405,11 @@ const POIManagement = ({ adminMode = false }) => {
     const ownerId = institutionId;
     const sharedLandmarkQr = landmarks.find((landmark) => landmark.id === form.landmarkId)?.poiQrCode || form.qrCode.trim();
     if (!ownerId || !form.landmarkId || !form.name.trim()) {
-      setFormError("Select a landmark and enter a POI name.");
+      setFormError("Select a site and enter a point-of-interest name.");
       return;
     }
     if (!sharedLandmarkQr) {
-      setFormError("Generate the site QR code before saving a visitor stop.");
+      setFormError("Generate the site QR code before saving a point of interest.");
       return;
     }
 
@@ -423,7 +423,7 @@ const POIManagement = ({ adminMode = false }) => {
       .find((entry) => entry.poi);
     if (assignedElsewhere) {
       setFormError(
-        `"${assignedElsewhere.item.title || assignedElsewhere.item.type}" is already added to ${assignedElsewhere.poi.name || "another visitor stop"} and cannot be reused.`,
+        `"${assignedElsewhere.item.title || assignedElsewhere.item.type}" is already added to ${assignedElsewhere.poi.name || "another point of interest"} and cannot be reused.`,
       );
       return;
     }
@@ -442,7 +442,7 @@ const POIManagement = ({ adminMode = false }) => {
       markerWidthMeters: form.markerWidthMeters,
     });
     if (wantsPublished && publicationBlockers.length > 0) {
-      setFormError(`This visitor stop is not ready to publish: ${publicationBlockers.join(" ")}`);
+      setFormError(`This point of interest is not ready to publish: ${publicationBlockers.join(" ")}`);
       return;
     }
     if ((hasMarkerWidth || hasReferenceImage) && (!hasReferenceImage || !Number.isFinite(markerWidthMeters) || markerWidthMeters <= 0)) {
@@ -559,7 +559,7 @@ const POIManagement = ({ adminMode = false }) => {
       }
       resetForm();
       await loadData(institutionId);
-      if (warnings.length) setFormError(`Visitor stop saved. ${warnings.join(" ")}`);
+      if (warnings.length) setFormError(`Point of interest saved. ${warnings.join(" ")}`);
     } catch (error) {
       console.error("Unable to save POI:", error);
       if (uploadedImage && !poiSaved) {
@@ -570,12 +570,12 @@ const POIManagement = ({ adminMode = false }) => {
         }
       }
       setFormError(
-        getFirebaseErrorMessage(error, "Unable to save the POI. Check your connection and try again."),
+        getFirebaseErrorMessage(error, "Unable to save the point of interest. Check your connection and try again."),
       );
     } finally { setSaving(false); }
   };
 
-  if (loading) return <div style={{ padding: 20, color: "#fff" }}>Loading POIs...</div>;
+  if (loading) return <div style={{ padding: 20, color: "#fff" }}>Loading points of interest...</div>;
 
   const poiReadiness = evaluatePoiReadiness(selectedContentIds, contents);
   const requiredPoiContent = ["Information", "Fun Fact", "Quiz"].map((type) => {
@@ -617,16 +617,16 @@ const POIManagement = ({ adminMode = false }) => {
   return <div style={{ maxWidth: 1320, margin: "0 auto", padding: "24px 20px", color: "#ccc" }}>
     <PageHeader
       eyebrow="Experience design"
-      title={adminMode ? "POI Management" : "Visitor Stops"}
+      title="Points of Interest"
       description={
         adminMode
-          ? "View visitor destinations, publish statuses, QR markers, and AR tracking images across institutions."
-          : "Create visitor stops, add the photos and information visitors need, and connect each stop to its site."
+          ? "View points of interest, publishing status, site QR codes, and AR reference images across institutions."
+          : "Create points of interest, add the photos and information visitors need, and connect each one to its site."
       }
     />
     {!adminMode && (
       <section
-        aria-label="How to add a visitor stop"
+        aria-label="How to add a point of interest"
         style={{
           marginBottom: 20,
           padding: 16,
@@ -636,11 +636,11 @@ const POIManagement = ({ adminMode = false }) => {
           border: "1px solid rgba(212,175,55,.35)",
         }}
       >
-        <strong style={{ color: "#f3d16f" }}>To publish a visitor stop</strong>
+        <strong style={{ color: "#f3d16f" }}>To publish a point of interest</strong>
         <ol style={{ margin: "8px 0 0", paddingLeft: 22, color: "#ccc" }}>
-          <li>Use the stop’s <strong>Create Information</strong>, <strong>Create Fun Fact</strong>, and <strong>Create Quiz</strong> buttons. Each item is attached to this stop automatically and must be completed in order.</li>
-          <li>Add one photo reference that shows the stop and plaque/sign, then enter its measured width.</li>
-          <li>Generate the site QR code once if it has not been set up, then publish the completed stop.</li>
+          <li>Use the point of interest’s <strong>Create Information</strong>, <strong>Create Fun Fact</strong>, and <strong>Create Quiz</strong> buttons. Each item is attached automatically and must be completed in order.</li>
+          <li>Add one photo reference that shows the point-of-interest location and plaque/sign, then enter its measured width.</li>
+          <li>Generate the site QR code once if it has not been set up, then publish the completed point of interest.</li>
         </ol>
       </section>
     )}
@@ -704,13 +704,13 @@ const POIManagement = ({ adminMode = false }) => {
             {landmarkReadiness.hasLandmarkVR ? "✓ Model Creator 3D experience" : "✕ Model Creator 3D experience"}
           </span>
           <span style={{ color: landmarkReadiness.hasCompletePoi ? "#4ade80" : "#f87171" }}>
-            {landmarkReadiness.hasCompletePoi ? "✓ Published visitor stop with its information" : "✕ Published visitor stop with its information"}
+            {landmarkReadiness.hasCompletePoi ? "✓ Published point of interest with its information" : "✕ Published point of interest with its information"}
           </span>
         </div>
 
         {!landmarkReadiness.canPublish && (
           <small style={{ color: "#fbbf24", fontSize: 12.5 }}>
-            Publishing this site requires its details, whole-site Information + Quiz + Fun Fact, a Model Creator 3D experience, and at least one complete visitor stop. Still needed:{" "}
+            Publishing this site requires its details, whole-site Information + Quiz + Fun Fact, a Model Creator 3D experience, and at least one complete point of interest. Still needed:{" "}
             {landmarkReadiness.missing.join("; ")}.
           </small>
         )}
@@ -720,10 +720,10 @@ const POIManagement = ({ adminMode = false }) => {
     {formError && <div role="alert" style={{ color: "#fbbf24", margin: "0 0 16px" }}>{formError}</div>}
     {poiLoadError && <div role="alert" style={{ color: "#fbbf24", marginBottom: 16 }}>
       {poiLoadError}{" "}
-      <button type="button" className={commonStyles.btnOutline} onClick={() => loadData(institutionId)}>Retry loading POIs</button>
+      <button type="button" className={commonStyles.btnOutline} onClick={() => loadData(institutionId)}>Retry loading points of interest</button>
     </div>}
     {poiExportError && <div role="alert" style={{ color: "#fbbf24", marginBottom: 16 }}>{poiExportError}</div>}
-    <p style={{ color: "#999", margin: "0 0 18px" }}>Visitor stops belong to the selected site. The same site QR code can open all of its stops.</p>
+    <p style={{ color: "#999", margin: "0 0 18px" }}>Points of interest belong to the selected site. The same site QR code can open all of its points of interest.</p>
     {adminMode && <div style={{ maxWidth: 420, marginBottom: 20 }}>
       <label htmlFor="poi-institution-select" style={{ display: "block", color: "#fff", marginBottom: 8 }}>Select institution</label>
       <select id="poi-institution-select" className={commonStyles.formControl} value={institutionId || ""} onChange={(event) => selectInstitution(event.target.value)}>
@@ -732,18 +732,24 @@ const POIManagement = ({ adminMode = false }) => {
       </select>
     </div>}
     {adminMode && !institutionId ? (
-      <div style={{ color: "#888" }}>Choose an institution to view its POIs.</div>
+      <div style={{ color: "#888" }}>Choose an institution to view its points of interest.</div>
     ) : visibleLandmarks.length === 0 ? (
       !poiLoadError && (
         <div style={{ color: "#fbbf24" }}>
-          {adminMode ? "No landmarks found for this institution." : "Create a landmark before adding a POI."}
+          {adminMode ? "No landmarks found for this institution." : (
+            <>
+              Create a site in{" "}
+              <Link to="/institution/landmarks" style={{ color: "#f3d16f" }}>Site Details</Link>
+              {" "}before adding a point of interest.
+            </>
+          )}
         </div>
       )
     ) : (
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,360px),1fr))", gap: 20, alignItems: "start" }}>
         {!adminMode && (
           <form onSubmit={savePoi} className={commonStyles.contentCard} style={{ display: "flex", flexDirection: "column", gap: 12, padding: 22, border: "1px solid #39352c", borderRadius: 14 }}>
-            <h2 style={{ color: "#f3d16f", fontSize: 19, margin: 0 }}>{selectedPoiId ? "Edit visitor stop" : "Add visitor stop"}</h2>
+            <h2 style={{ color: "#f3d16f", fontSize: 19, margin: 0 }}>{selectedPoiId ? "Edit point of interest" : "Add point of interest"}</h2>
             <div
               style={{
                 padding: "10px 12px",
@@ -756,7 +762,7 @@ const POIManagement = ({ adminMode = false }) => {
               <small style={{ display: "block", color: "#aaa", marginBottom: 2 }}>Selected site</small>
               <strong>{activeLandmark?.landmarkName || activeLandmark?.institutionName || "Current site"}</strong>
               <small style={{ display: "block", color: "#aaa", marginTop: 4 }}>
-                This visitor stop is locked to the active site.
+                This point of interest is locked to the active site.
               </small>
             </div>
             <section
@@ -775,9 +781,9 @@ const POIManagement = ({ adminMode = false }) => {
               }}
             >
               <div style={{ flex: "1 1 220px" }}>
-                <strong style={{ display: "block", fontSize: 16 }}>Step 1: Generate this site’s visitor QR</strong>
+                <strong style={{ display: "block", fontSize: 16 }}>Step 1: Generate this site’s QR code</strong>
                 <small>
-                  Generate the site QR before creating or editing visitor stops. One QR can open every stop at this site.
+                  Generate the site QR before creating or editing points of interest. One QR can open every point of interest at this site.
                 </small>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
                   {!hasSiteQr && (
@@ -804,7 +810,7 @@ const POIManagement = ({ adminMode = false }) => {
                         className={commonStyles.btnOutline}
                         onClick={() => printQrCode(
                           "poi-form-site-qr",
-                          `${landmarks.find((landmark) => landmark.id === form.landmarkId)?.landmarkName || "Site"} visitor QR`,
+                          `${landmarks.find((landmark) => landmark.id === form.landmarkId)?.landmarkName || "Site"} point-of-interest QR`,
                           landmarks.find((landmark) => landmark.id === form.landmarkId)?.poiQrCode || form.qrCode,
                         )}
                       >
@@ -825,7 +831,7 @@ const POIManagement = ({ adminMode = false }) => {
                 </div>
               ) : (
                 <small role="status" style={{ color: "#fde68a" }}>
-                  Select a site, then generate its QR to unlock the visitor-stop form.
+                  Select a site, then generate its QR to unlock the point-of-interest form.
                 </small>
               )}
             </section>
@@ -840,9 +846,9 @@ const POIManagement = ({ adminMode = false }) => {
                   color: "#86efac",
                 }}
               >
-                <strong>Step 2: Complete the visitor stop below</strong>
+                <strong>Step 2: Complete the point of interest below</strong>
                 <small style={{ display: "block", marginTop: 3, color: "#aaa" }}>
-                  The stop is attached to this site automatically.
+                  The point of interest is attached to this site automatically.
                 </small>
               </div>
             )}
@@ -860,14 +866,14 @@ const POIManagement = ({ adminMode = false }) => {
             >
             <input
               className={commonStyles.formControl}
-              placeholder="Visitor stop name, e.g. Fort entrance"
+              placeholder="Point of interest name, e.g. Fort entrance"
               value={form.name}
               onChange={(e) => updateField("name", e.target.value)}
               required
             />
             <div>
               <label htmlFor="poi-publish-status" style={{ display: "block", color: "#fff", marginBottom: 6 }}>
-                Visitor visibility
+                Point of Interest visibility
               </label>
               <select
                 id="poi-publish-status"
@@ -876,7 +882,7 @@ const POIManagement = ({ adminMode = false }) => {
                 onChange={(e) => {
                   const next = e.target.value;
                   if (next === "Published" && !canPublishPoi) {
-                    setFormError(`This visitor stop is not ready to publish: ${publicationBlockers.join(" ")}`);
+                    setFormError(`This point of interest is not ready to publish: ${publicationBlockers.join(" ")}`);
                     return;
                   }
                   setFormError("");
@@ -921,7 +927,7 @@ const POIManagement = ({ adminMode = false }) => {
             <small style={{ color: "#888" }}>Use one clear photo that shows the stop and plaque/sign. It is reused as both the visitor reference and AR tracking image. PNG, JPG, or WEBP, maximum 10 MB.</small>
             {(imagePreviewUrl || ((form.imageUrl || form.markerImageUrl) && !removeImage)) && (
               <div>
-                <img src={imagePreviewUrl || form.imageUrl || form.markerImageUrl} alt={`Preview of ${form.name || "visitor stop reference"}`} style={{ display: "block", maxWidth: "100%", maxHeight: 220, objectFit: "contain", borderRadius: 6 }} />
+                <img src={imagePreviewUrl || form.imageUrl || form.markerImageUrl} alt={`Preview of ${form.name || "point-of-interest reference"}`} style={{ display: "block", maxWidth: "100%", maxHeight: 220, objectFit: "contain", borderRadius: 6 }} />
                 {!imageFile && (form.imageFileName || form.markerFileName) && (
                   <small style={{ display: "block", color: "#888", marginTop: 6 }}>
                     Current image: {form.imageFileName || form.markerFileName}
@@ -949,14 +955,14 @@ const POIManagement = ({ adminMode = false }) => {
             <small style={{ color: "#888" }}>Enter the measured plaque/sign width (for example 0.30 for 30 cm). The single photo and width are saved together.</small>
             <div>
               <label style={{ color: "#fff", display: "block", marginBottom: 8 }}>
-                Add information to this visitor stop
+                Add information to this point of interest
               </label>
               <small style={{ display: "block", color: "#888", marginBottom: 6 }}>
-                Assign one published Information item, one published Fun Fact, and one published Quiz created for a visitor stop.
+                Assign one published Information item, one published Fun Fact, and one published Quiz created for a point of interest.
               </small>
               <div
                 role="list"
-                aria-label="Required visitor stop content"
+                aria-label="Required point-of-interest content"
                 style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}
               >
                 {requiredPoiContent.map((item) => (
@@ -982,7 +988,7 @@ const POIManagement = ({ adminMode = false }) => {
               )}
               {availableContent.length === 0 ? (
                 <small style={{ color: "#888" }}>
-                  No existing visitor-stop content is available to attach. Create the required item from this stop’s Create button.
+                  No existing point-of-interest content is available to attach. Create the required item from this point of interest’s Create button.
                 </small>
               ) : contents.filter((item) =>
                 getContentScope(item) === "POI" &&
@@ -993,7 +999,7 @@ const POIManagement = ({ adminMode = false }) => {
                 if (assignedPoi && !isSelected) {
                   return (
                     <p key={item.id} style={{ margin: "6px 0", color: "#888" }}>
-                      {item.title} ({item.type}) · Already assigned to {assignedPoi.name || "another POI"}
+                      {item.title} ({item.type}) · Already assigned to {assignedPoi.name || "another point of interest"}
                     </p>
                   );
                 }
@@ -1050,7 +1056,7 @@ const POIManagement = ({ adminMode = false }) => {
                 );
               })}
             </div>
-            <button className={commonStyles.btnPrimary} disabled={saving || !hasSiteQr}>{saving ? "Saving..." : selectedPoiId ? "Save visitor stop changes" : "Save visitor stop"}</button>
+            <button className={commonStyles.btnPrimary} disabled={saving || !hasSiteQr}>{saving ? "Saving..." : selectedPoiId ? "Save point-of-interest changes" : "Save point of interest"}</button>
             {selectedPoiId && <button type="button" className={commonStyles.btnCancel} onClick={resetForm}>Cancel Edit</button>}
             </fieldset>
           </form>
@@ -1063,29 +1069,24 @@ const POIManagement = ({ adminMode = false }) => {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 12 }}>
               <div>
                 <strong style={{ color: "#d4af37" }}>{landmark.landmarkName || landmark.institutionName}</strong>
-                <div style={{ color: "#888", fontSize: 12 }}>Site visitor QR code</div>
+                <div style={{ color: "#888", fontSize: 12 }}>Site QR code</div>
               </div>
               {sharedQr ? <QRCodeCanvas id={`landmark-poi-qr-${landmark.id}`} value={sharedQr} size={72} includeMargin /> : null}
             </div>
-            {sharedQr ? (
-              <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
-                <button type="button" className={commonStyles.btnOutline} onClick={() => downloadQrCode(`landmark-poi-qr-${landmark.id}`, `${(landmark.landmarkName || landmark.institutionName || "site").replace(/[^a-z0-9-_]/gi, "-")}-visitor-qr`)}>Download site QR</button>
-                <button type="button" className={commonStyles.btnOutline} onClick={() => printQrCode(`landmark-poi-qr-${landmark.id}`, `${landmark.landmarkName || landmark.institutionName || "Site"} visitor QR`, sharedQr)}>Print site QR</button>
-              </div>
-            ) : !adminMode ? (
+            {!sharedQr && !adminMode ? (
               <button type="button" className={commonStyles.btnOutline} onClick={() => generateLandmarkPoiQr(landmark.id)} style={{ marginBottom: 12 }}>Generate site QR code</button>
             ) : null}
             <div style={{ marginBottom: 12 }}>
               <button type="button" className={commonStyles.btnOutline} disabled={!!poiLoadError || !catalog?.pois.length}
                 onClick={() => exportPoiList(catalog)}>
-                Export POIs for Unity
+                Export Points of Interest for Unity
               </button>
               {!poiLoadError && !catalog?.pois.length && <div style={{ color: "#888", fontSize: 12, marginTop: 4 }}>
-                Link a POI to published Information, Fun Fact, or Quiz content to export it.
+                Link a point of interest to published Information, Fun Fact, or Quiz content to export it.
               </div>}
             </div>
             {landmarkPois.length === 0 ? (
-              <div style={{ color: "#888", paddingTop: 8 }}>No visitor stops at this site yet.</div>
+              <div style={{ color: "#888", paddingTop: 8 }}>No points of interest at this site yet.</div>
             ) : (
               <div>
                 {landmarkPois.map((poi, index) => {
@@ -1201,7 +1202,7 @@ const POIManagement = ({ adminMode = false }) => {
                       </div>
                       {!adminMode && (
                         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                          <button type="button" className={commonStyles.btnOutline} onClick={() => editPoi(poi)}>Edit stop</button>
+                          <button type="button" className={commonStyles.btnOutline} onClick={() => editPoi(poi)}>Edit point of interest</button>
                           <button type="button" className={commonStyles.btnCancel} onClick={() => removePoi(poi)}>Remove</button>
                         </div>
                       )}

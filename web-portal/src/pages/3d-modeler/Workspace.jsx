@@ -71,6 +71,7 @@ const ModelerWorkspace = () => {
   const [floorPlan, setFloorPlan] = useState(null);
   const [selectedLandmarkId, setSelectedLandmarkId] = useState("");
   const [title, setTitle] = useState("");
+  const [revisionSource, setRevisionSource] = useState(null);
   const [file, setFile] = useState(null);
   const [filePreviewUrl, setFilePreviewUrl] = useState("");
   const [hasEmbeddedSpawn, setHasEmbeddedSpawn] = useState(false);
@@ -93,6 +94,7 @@ const ModelerWorkspace = () => {
   const [previewContent, setPreviewContent] = useState(null);
   const [approvingModelId, setApprovingModelId] = useState("");
   const [isTourUploadOpen, setIsTourUploadOpen] = useState(false);
+  const modelUploadSectionRef = useRef(null);
 
   useEffect(() => () => {
     if (filePreviewUrl) URL.revokeObjectURL(filePreviewUrl);
@@ -201,7 +203,7 @@ const ModelerWorkspace = () => {
       (snapshot) => setPois(snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))),
       (snapshotError) => {
         console.error("Unable to load Model Creator POIs:", snapshotError);
-        setError(getFirebaseErrorMessage(snapshotError, "Unable to load POIs."));
+        setError(getFirebaseErrorMessage(snapshotError, "Unable to load points of interest."));
       },
     );
 
@@ -282,14 +284,18 @@ const ModelerWorkspace = () => {
     (item) =>
       linkedContent.includes(item.id) &&
       normalizeContentType(item.type) === MODEL_CONTENT_TYPE &&
-      !completedModelReviewStatuses.includes(item.status),
+      ![...completedModelReviewStatuses, "Published"].includes(item.status),
   );
   const pointedDraft = contents.find((item) => item.id === selectedLandmark?.vrDraftContentId);
-  const selectedLandmarkHasModel = Boolean(
+  const hasPendingModelDraft = Boolean(
     linkedModelBlocksUpload ||
-    selectedLandmark?.vrPublishedContentId ||
     (selectedLandmark?.vrDraftContentId &&
-      (!pointedDraft || !completedModelReviewStatuses.includes(pointedDraft.status))),
+      (!pointedDraft || ![...completedModelReviewStatuses, "Published"].includes(pointedDraft.status))),
+  );
+  const hasPublishedModel = Boolean(
+    selectedLandmark?.vrPublishedContentId ||
+    contents.some((item) => linkedContent.includes(item.id) &&
+      normalizeContentType(item.type) === MODEL_CONTENT_TYPE && item.status === "Published"),
   );
   const hasAR = hasReadyARForLandmark(selectedLandmark, pois, contents);
   const referenceAssets = [
@@ -313,10 +319,10 @@ const ModelerWorkspace = () => {
       .filter((poi) => poi.institutionId === institutionId && poi.landmarkId === selectedLandmark?.id)
       .flatMap((poi) => [
         ...(getSafeAssetUrl(poi.imageUrl)
-          ? [{ id: `poi-image-${poi.id}`, label: `${poi.name || "POI"} photo`, name: poi.imageFileName, url: poi.imageUrl }]
+          ? [{ id: `poi-image-${poi.id}`, label: `${poi.name || "Point of Interest"} photo`, name: poi.imageFileName, url: poi.imageUrl }]
           : []),
         ...(getSafeAssetUrl(poi.markerImageUrl)
-          ? [{ id: `poi-marker-${poi.id}`, label: `${poi.name || "POI"} plaque marker`, name: poi.markerFileName, url: poi.markerImageUrl }]
+          ? [{ id: `poi-marker-${poi.id}`, label: `${poi.name || "Point of Interest"} plaque marker`, name: poi.markerFileName, url: poi.markerImageUrl }]
           : []),
       ]),
   ];
@@ -381,6 +387,7 @@ const ModelerWorkspace = () => {
 
   const resetModel = () => {
     setTitle("");
+    setRevisionSource(null);
     setFile(null);
     setFilePreviewUrl("");
     setHasEmbeddedSpawn(false);
@@ -392,6 +399,21 @@ const ModelerWorkspace = () => {
     setSpawnPoint(createDefaultModelSpawnPoint());
     setSpawnPointEnabled(false);
     if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const startModelRevision = (item) => {
+    const landmarkId = item.data?.landmarkId || item.targetId;
+    if (!landmarks.some((landmark) => landmark.id === landmarkId && landmark.institutionId === institutionId)) {
+      setError("This model's landmark is no longer assigned to the active institution.");
+      return;
+    }
+    resetModel();
+    setSelectedLandmarkId(landmarkId);
+    setRevisionSource(item);
+    setTitle(item.title ? `${item.title} (revision)` : "");
+    setNotice("Upload the revised model below. The current published version, if any, stays live until the Curator approves this revision.");
+    setFormError("");
+    modelUploadSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
   const reportSavedTour = async (saved) => {
@@ -430,12 +452,12 @@ const ModelerWorkspace = () => {
       setFormError("Ask the Curator to add complete AR content to this landmark before submitting.");
       return;
     }
-    if (!stops.length && selectedLandmarkHasModel) {
-      setFormError("This landmark already has a VR model assigned.");
+    if (!stops.length && hasPendingModelDraft) {
+      setFormError("A model for this landmark is already awaiting review.");
       return;
     }
     if (hasUnavailableStop) {
-      setFormError("Remove stops linked to unavailable POIs before submitting.");
+      setFormError("Remove point-of-interest markers linked to unavailable points of interest before submitting.");
       return;
     }
     if ((stops.length && needsTourSpawn) || (spawnPointEnabled && !spawnPoint.positionChosen)) {
@@ -460,6 +482,7 @@ const ModelerWorkspace = () => {
         const saved = await saveTourDraft(tour, { landmark: selectedLandmark, institutionId }, tourTitle, setUploadProgress, {
           modelerUid: currentUser.uid,
           allowedInstitutionId: institutionId,
+          revisionOf: revisionSource?.id || null,
         });
         await reportSavedTour(saved);
         resetModel();
@@ -476,6 +499,7 @@ const ModelerWorkspace = () => {
         spawn: spawnPointEnabled ? serializeModelSpawnPoint(spawnPoint) : undefined,
         modelerUid: currentUser.uid,
         onProgress: setUploadProgress,
+        revisionOf: revisionSource?.id || null,
       });
       let auditWarning = false;
       try {
@@ -605,12 +629,12 @@ const ModelerWorkspace = () => {
           </li>
           <li>
             The Model Creator selects the institution and landmark, uploads the GLB, and checks the preview.
-            Use <strong>Place spawn</strong> to choose where visitors start. POI positions are managed separately
+            Use <strong>Place spawn</strong> to choose where visitors start. Point-of-interest positions are managed separately
             and are no longer placed inside the model designer.
           </li>
           <li>
             Submit the tour for the <strong>Curator</strong> to review and publish. In ScenARy Mobile, walk up
-            to a stop to check that its linked POI content opens.
+            to a point-of-interest marker to check that its linked content opens.
           </li>
         </ol>
       </section>
@@ -638,7 +662,7 @@ const ModelerWorkspace = () => {
       </section>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 400px), 1fr))", gap: 20, marginTop: 20 }}>
-        <section style={{ padding: 20, borderRadius: 14, background: "#151515", border: "1px solid #34312a" }}>
+        <section ref={modelUploadSectionRef} style={{ padding: 20, borderRadius: 14, background: "#151515", border: "1px solid #34312a" }}>
           <h2 style={{ marginTop: 0, color: "#f3d16f" }}>Prepare VR tour</h2>
           <details id="modeler-export-guide" style={{ marginBottom: 16, lineHeight: 1.6 }}>
             <summary style={{ cursor: "pointer", color: "#f3d16f", fontWeight: 600 }}>Blender export and missing textures</summary>
@@ -675,6 +699,16 @@ const ModelerWorkspace = () => {
               ? "Complete AR references are available for this landmark."
               : "Ask the Curator to add complete AR content to this landmark before submitting a VR model."}
           </p>
+          {hasPublishedModel && (
+            <p role="status" style={{ color: "#f3d16f" }}>
+              A published model is already live. Submitting a revision will not replace it until Curator approval.
+            </p>
+          )}
+          {revisionSource && (
+            <p style={{ color: "#aaa" }}>
+              Revising <strong>{revisionSource.title || "the selected model"}</strong>. Upload the updated GLB or interactive tour package below.
+            </p>
+          )}
           <form onSubmit={handleUpload} style={{ display: "grid", gap: 12 }}>
             <label>
               Landmark
@@ -684,6 +718,7 @@ const ModelerWorkspace = () => {
                   setSelectedLandmarkId(event.target.value);
                   setStops([]);
                   setPreviewReview(null);
+                  setRevisionSource(null);
                   setFormError("");
                 }}
                 disabled={saving}
@@ -740,10 +775,10 @@ const ModelerWorkspace = () => {
             </button>}
             {(!file || !selectedLandmark) && (
               <div style={{ padding: 12, borderRadius: 8, background: "#1d1a14" }}>
-                <strong style={{ color: "#f3d16f" }}>Link POI triggers to the model</strong>
+                <strong style={{ color: "#f3d16f" }}>Link points of interest to the model</strong>
                 <p style={{ margin: "4px 0 0" }}>
                   Select a landmark and upload a GLB to place stops in its preview. Each stop opens content
-                  from an existing POI for that landmark.
+                  from an existing point of interest for that site.
                 </p>
               </div>
             )}
@@ -780,7 +815,7 @@ const ModelerWorkspace = () => {
             {formError && <p role="alert" style={{ color: "#fecaca" }}>{formError}</p>}
             {saving && (
               <div role="status">
-                <p>{uploadProgress === null ? "Checking the model and linked POIs…"
+                <p>{uploadProgress === null ? "Checking the model and linked points of interest…"
                   : uploadProgress >= 100 ? "Saving for Curator review…"
                     : `Uploading model… ${Math.floor(uploadProgress)}%`}</p>
                 <progress max="100" value={uploadProgress ?? undefined} aria-label="Model upload progress" style={{ width: "100%" }} />
@@ -790,7 +825,7 @@ const ModelerWorkspace = () => {
               type="submit"
               disabled={saving || checkingModel || !hasAR || hasUnavailableStop || !previewConfirmed ||
                 (needsTourSpawn && stops.length > 0) || (spawnPointEnabled && !spawnPoint.positionChosen) ||
-                (!stops.length && selectedLandmarkHasModel)}
+                (!stops.length && hasPendingModelDraft)}
               style={{
                 border: 0,
                 borderRadius: 8,
@@ -804,7 +839,9 @@ const ModelerWorkspace = () => {
               {saving
                 ? "Uploading..."
                 : stops.length ? "Submit interactive tour for review"
-                  : selectedLandmarkHasModel ? "Add VR stops to submit a new interactive tour"
+                  : hasPendingModelDraft ? "A model is already awaiting review"
+                    : revisionSource ? "Submit model revision for review"
+                      : hasPublishedModel ? "Submit replacement model for review"
                     : "Submit model without stops"}
             </button>
           </form>
@@ -822,7 +859,7 @@ const ModelerWorkspace = () => {
                 border: "1px solid #645326",
                 background: "transparent",
                 color: "#f3d16f",
-                borderColor: selectedLandmarkHasModel ? "#645326" : "#34312a",
+                borderColor: hasPendingModelDraft ? "#645326" : "#34312a",
                 borderRadius: 8,
                 padding: "10px 14px",
                 cursor: institutionId && !saving ? "pointer" : "not-allowed",
@@ -881,7 +918,7 @@ const ModelerWorkspace = () => {
 
       {vrModels.length > 0 && (
         <section style={{ marginTop: 22, padding: 20, borderRadius: 14, background: "#151515", border: "1px solid #34312a" }}>
-          <h2 style={{ marginTop: 0, color: "#f3d16f" }}>VR model review</h2>
+          <h2 style={{ marginTop: 0, color: "#f3d16f" }}>VR model versions</h2>
           <div style={{ display: "grid", gap: 10 }}>
             {vrModels.map((item) => (
               <article
@@ -917,7 +954,7 @@ const ModelerWorkspace = () => {
                     </div>
                   )}
                 </div>
-                <div style={{ display: "flex", gap: 8 }}>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   <button
                     type="button"
                     onClick={() => setPreviewContent(item)}
@@ -931,6 +968,21 @@ const ModelerWorkspace = () => {
                   >
                     Preview
                   </button>
+                  {["Published", "Archived"].includes(item.status) && (
+                    <button
+                      type="button"
+                      onClick={() => startModelRevision(item)}
+                      style={{
+                        border: "1px solid #645326",
+                        background: "transparent",
+                        color: "#f3d16f",
+                        borderRadius: 7,
+                        padding: "8px 12px",
+                      }}
+                    >
+                      Start revision
+                    </button>
+                  )}
                   {!item.developerApproved && ["Rejected", "Changes Requested"].includes(item.status) && (
                     <button
                       type="button"
@@ -948,7 +1000,7 @@ const ModelerWorkspace = () => {
                       {approvingModelId === item.id
                         ? "Saving..."
                         : item.curatorFeedback
-                          ? "Confirm changes and resubmit"
+                          ? "Resubmit same model"
                           : "Approve technical review"}
                     </button>
                   )}
@@ -973,6 +1025,7 @@ const ModelerWorkspace = () => {
           institutions={assignedInstitutions}
           allowedInstitutionId={institutionId}
           modelerUid={currentUser?.uid || null}
+          revisionSource={revisionSource}
           onClose={() => setIsTourUploadOpen(false)}
           onSaved={async (saved) => {
             setIsTourUploadOpen(false);

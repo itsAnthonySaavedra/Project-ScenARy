@@ -92,16 +92,16 @@ export default function SetupFlowBanner({
     },
     {
       num: "4",
-      title: "Add POIs, AR photos & link content",
-      detail: "Generate shared POI QR if needed, upload POI/AR photos, and link POI content.",
+      title: "Add points of interest, AR photos & link content",
+      detail: "Generate a shared site QR if needed, upload point-of-interest/AR photos, and link point-of-interest content.",
       done: hasPoiWithImageAndContent,
       to: "/institution/pois",
-      cta: "Open POIs",
+      cta: "Open Points of Interest",
     },
     {
       num: "5",
-      title: "Upload floor plan & place POI pins",
-      detail: "Upload a PNG/JPG/WEBP floor plan, pick a POI, and click the map to drop its pin.",
+      title: "Upload floor plan & place point-of-interest pins",
+      detail: "Upload a PNG/JPG/WEBP floor plan, pick a point of interest, and click the map to drop its pin.",
       done: hasFloorPlanOrPlacedPois,
       to: "/institution/floor-plan",
       cta: "Open Floor Plan",
@@ -160,7 +160,7 @@ export default function SetupFlowBanner({
               fontSize: "0.8rem",
             }}
           >
-            {showPinGuide ? "Hide POI pin guide" : "POI pin guide"}
+            {showPinGuide ? "Hide point-of-interest pin guide" : "Point-of-interest pin guide"}
           </button>
           <button
             type="button"
@@ -193,13 +193,13 @@ export default function SetupFlowBanner({
           }}
         >
           <strong style={{ color: "#f3d16f", display: "block", marginBottom: 6 }}>
-            How to Place POI Pins on the Floor Plan
+            How to Place Point-of-Interest Pins on the Floor Plan
           </strong>
           <ol style={{ margin: 0, paddingLeft: "1.2rem", lineHeight: 1.55 }}>
             <li>Upload a <strong>PNG, JPG, or WEBP</strong> floor plan first (PDFs are preview-only).</li>
-            <li>Select a POI from the dropdown or click <strong>· Place</strong> under <strong>Unplaced POIs</strong>.</li>
+            <li>Select a point of interest from the dropdown or click <strong>· Place</strong> under <strong>Unplaced Points of Interest</strong>.</li>
             <li>Click the exact spot on the floor plan image while placement mode is active.</li>
-            <li>To adjust later, select the POI or click its pin and use <strong>Move POI pin</strong> or <strong>Remove pin</strong>.</li>
+            <li>To adjust later, select the point of interest or click its pin and use <strong>Move point-of-interest pin</strong> or <strong>Remove pin</strong>.</li>
           </ol>
         </div>
       )}

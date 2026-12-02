@@ -21,7 +21,7 @@ export function createPoiCatalog(institutionId, landmark, pois, contents, { incl
     .flatMap((poi) => {
       const linkedTypes = new Set(Array.isArray(poi.contentIds) ? poi.contentIds.map((id) => publishedTypes.get(id)) : []);
       const contentTypes = exhibitContentTypes.filter((type) => linkedTypes.has(type));
-      return contentTypes.length ? [{ id: poi.id, name: text(poi.name) || "Unnamed POI", contentTypes }] : [];
+      return contentTypes.length ? [{ id: poi.id, name: text(poi.name) || "Unnamed point of interest", contentTypes }] : [];
     })
     .sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
 

@@ -621,7 +621,7 @@ const ContentManagement = () => {
                       const usage = usageByContent[item.id] || { landmarks: 0, pois: 0, tours: 0 };
                       const total = usage.landmarks + usage.pois + usage.tours;
                       const linked = total > 0;
-                      return <span style={{ color: linked ? "#4ade80" : "#fbbf24" }} title={linked ? `${usage.landmarks} landmarks, ${usage.pois} POIs, ${usage.tours} tours` : "Not assigned to a landmark, POI, or tour"}>
+                      return <span style={{ color: linked ? "#4ade80" : "#fbbf24" }} title={linked ? `${usage.landmarks} sites, ${usage.pois} points of interest, ${usage.tours} tours` : "Not assigned to a site, point of interest, or tour"}>
                         <i className={`fa-solid ${linked ? "fa-link" : "fa-link-slash"}`} style={{ marginRight: "0.4rem" }} />
                         {linked ? `${total} linked` : "Unused"}
                       </span>;
@@ -842,7 +842,7 @@ const ContentManagement = () => {
               ))}
             </select>
             <small style={{ display: "block", color: "#888", marginTop: 6 }}>
-              Reusable content can be assigned to multiple targets. Assignment limits are enforced per Landmark or POI.
+              Reusable content can be assigned to multiple targets. Assignment limits are enforced per site or point of interest.
             </small>
           </div>
           <div className={commonStyles.formGroup}>

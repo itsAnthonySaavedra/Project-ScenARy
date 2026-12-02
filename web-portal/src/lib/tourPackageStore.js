@@ -35,7 +35,7 @@ async function recoverModelDraft(error, contentRef, uploaded) {
 }
 
 export async function savePlainModelDraft({
-  landmarkId, institutionId, file, modelUrl, title, spawn, modelerUid, onProgress,
+  landmarkId, institutionId, file, modelUrl, title, spawn, modelerUid, onProgress, revisionOf = null,
 }) {
   const landmarkRef = doc(db, "landmarks", landmarkId);
   const contentRef = doc(collection(db, "content"));
@@ -48,9 +48,6 @@ export async function savePlainModelDraft({
     // The SDK can retry the transaction. The same draft ID already linked
     // by this operation means its first attempt finished.
     if (linked.includes(contentRef.id)) return null;
-    if (landmark.vrPublishedContentId) {
-      throw modelAlreadyAssigned();
-    }
     const replaceableDraftId = landmark.vrDraftContentId;
     let replaceableDraftIds = [];
     if (replaceableDraftId) {
@@ -69,7 +66,7 @@ export async function savePlainModelDraft({
     const replaceableModelIds = [...new Set([...replaceableDraftIds, ...items
       .filter((item) => ["Rejected", "Changes Requested", "Archived"].includes(item.status))
       .map(({ id }) => id)])];
-    if (items.some((item) => !replaceableModelIds.includes(item.id))) {
+    if (items.some((item) => item.status !== "Published" && !replaceableModelIds.includes(item.id))) {
       throw modelAlreadyAssigned();
     }
     return { landmark, replaceableModelIds };
@@ -96,6 +93,14 @@ export async function savePlainModelDraft({
       const destination = await checkDestination((ref) => transaction.get(ref));
       if (!destination) return;
       const { landmark, replaceableModelIds } = destination;
+      if (revisionOf) {
+        const source = record(await transaction.get(doc(db, "content", revisionOf)));
+        if (!source || !isModelContentType(source.type) ||
+          !["Published", "Archived"].includes(source.status) ||
+          source.institutionId !== institutionId || modelLandmarkId(source) !== landmarkId) {
+          throw new Error("The model selected for this revision is no longer available.");
+        }
+      }
       replaceableModelIds.forEach((id) =>
         transaction.update(doc(db, "content", id), {
           status: "Archived",
@@ -114,6 +119,7 @@ export async function savePlainModelDraft({
         developerApprovedAt: serverTimestamp(),
         developerApprovedBy: modelerUid,
         curatorApproved: false,
+        ...(revisionOf ? { revisionOf } : {}),
         data: {
           landmarkId,
           modelUrl: uploaded?.url || existingUrl,
@@ -129,9 +135,7 @@ export async function savePlainModelDraft({
       });
       transaction.update(landmarkRef, {
         contentIds: arrayUnion(contentRef.id),
-        ...(landmark.vrDraftContentId && replaceableModelIds.includes(landmark.vrDraftContentId)
-          ? { vrDraftContentId: deleteField() }
-          : {}),
+        vrDraftContentId: contentRef.id,
         updatedAt: serverTimestamp(),
       });
     });
@@ -192,7 +196,7 @@ export async function saveTourDraft(
   expected,
   title,
   onProgress,
-  { modelerUid = null, allowedInstitutionId = null } = {},
+  { modelerUid = null, allowedInstitutionId = null, revisionOf = null } = {},
 ) {
   const target = await inspectTourTarget(tour.manifest, { includeDrafts: true });
   if (target.landmark.id !== expected.landmark.id || target.institutionId !== expected.institutionId) {
@@ -216,6 +220,15 @@ export async function saveTourDraft(
       if (current.institutionId !== target.institutionId) throw new Error("The landmark changed institution during upload.");
       if (current.landmark.vrDraftContentId === contentRef.id) return;
       const rejected = await assertDraftSlot(current.landmark, read, current.contentItems);
+      if (revisionOf) {
+        const source = record(await read(doc(db, "content", revisionOf)));
+        if (!source || !isModelContentType(source.type) ||
+          !["Published", "Archived"].includes(source.status) ||
+          source.institutionId !== target.institutionId ||
+          modelLandmarkId(source) !== current.landmark.id) {
+          throw new Error("The model selected for this revision is no longer available.");
+        }
+      }
       transaction.set(contentRef, {
         title: title.trim(),
         type: MODEL_CONTENT_TYPE,
@@ -231,6 +244,7 @@ export async function saveTourDraft(
         institutionApproved: false,
         adminApproved: false,
         needsAttention: false,
+        ...(revisionOf ? { revisionOf } : {}),
         data: {
           tourPackageVersion: 2,
           landmarkId: current.landmark.id,
@@ -294,8 +308,8 @@ export async function approvePlainModelForInstitution(item, uid, poiIds) {
 
     const landmark = record(await transaction.get(doc(db, "landmarks", draft.targetId)));
     if (landmark?.institutionId !== draft.institutionId ||
-      (landmark.vrPublishedContentId && landmark.vrPublishedContentId !== draft.id)) {
-      throw new Error("This landmark changed or already has a different published tour. Refresh before approving this model.");
+      (landmark.vrDraftContentId && landmark.vrDraftContentId !== draft.id)) {
+      throw new Error("This landmark changed or has a different model draft. Refresh before approving this model.");
     }
 
     const readAll = async (collectionName, ids) => (await Promise.all(
@@ -304,9 +318,13 @@ export async function approvePlainModelForInstitution(item, uid, poiIds) {
     const pois = (await readAll("pois", poiIds)).filter((poi) =>
       poi.landmarkId === landmark.id && poi.institutionId === draft.institutionId,
     );
-    const content = await readAll("content", [landmark, ...pois].flatMap(({ contentIds }) =>
+    const linkedContentIds = [
+      ...(Array.isArray(landmark.contentIds) ? landmark.contentIds : []),
+      landmark.vrPublishedContentId,
+    ];
+    const content = await readAll("content", [...linkedContentIds, ...pois.flatMap(({ contentIds }) =>
       Array.isArray(contentIds) ? contentIds : [],
-    ));
+    )]);
     const arContent = content.filter((entry) =>
       entry.institutionId === draft.institutionId && isReadyARContent(entry),
     );
@@ -315,13 +333,29 @@ export async function approvePlainModelForInstitution(item, uid, poiIds) {
     }
     const releasing = arContent.filter(({ status }) => status === "Awaiting Content");
     if (releasing.length >= 500) throw new Error("This landmark has too many AR items to release with its VR model.");
+    const previousModels = content.filter((entry) =>
+      entry.id !== draft.id && isModelContentType(entry.type) && entry.status === "Published" &&
+      entry.institutionId === draft.institutionId && modelLandmarkId(entry) === landmark.id,
+    );
+    if (releasing.length + previousModels.length + 2 > 500) {
+      throw new Error("This landmark has too many linked records to publish this model revision.");
+    }
 
+    previousModels.forEach(({ id }) => transaction.update(doc(db, "content", id), {
+      status: "Archived",
+      updatedAt: serverTimestamp(),
+    }));
     transaction.update(draftRef, curatorApproval(uid));
     for (const entry of releasing) {
       transaction.update(doc(db, "content", entry.id), {
         status: "Published", releasedWithModelId: draft.id, updatedAt: serverTimestamp(),
       });
     }
+    transaction.update(doc(db, "landmarks", landmark.id), {
+      vrPublishedContentId: draft.id,
+      vrDraftContentId: deleteField(),
+      updatedAt: serverTimestamp(),
+    });
     return releasing.map(({ id }) => id);
   });
 }

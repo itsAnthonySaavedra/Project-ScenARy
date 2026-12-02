@@ -85,7 +85,7 @@ const ModelSpawnPointEditor = ({
 
   return (
     <fieldset style={{ minWidth: 0, border: "1px solid #444", padding: "0.9rem", margin: "1rem 0 0", color: "#ddd" }}>
-      <legend style={{ padding: "0 0.35rem", color: "#d4af37" }}>{allowStops ? "POI triggers and visitor starting point" : "Visitor starting point"}</legend>
+      <legend style={{ padding: "0 0.35rem", color: "#d4af37" }}>{allowStops ? "Points of interest and visitor starting point" : "Visitor starting point"}</legend>
       <label style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
         <input type="checkbox" checked={enabled} disabled={disabled} onChange={(event) => {
           cancelPlacement();
@@ -117,21 +117,21 @@ const ModelSpawnPointEditor = ({
       {(enabled || allowStops || onPreviewStatus) && modelUrl && (
         <div style={{ marginTop: "0.9rem", border: "1px solid #444", borderRadius: 8, padding: "0.75rem", background: "#151515" }}>
           {allowStops && <div className={commonStyles.formGroup}>
-            <label htmlFor={poiFieldId}>Point of interest (POI)</label>
+            <label htmlFor={poiFieldId}>Point of Interest</label>
             <select id={poiFieldId} className={commonStyles.formControl} value={selectedPoi?.id || ""} disabled={disabled}
               onChange={(event) => { cancelPlacement(); setPoiId(event.target.value); }}>
-              <option value="">Choose a POI</option>
+              <option value="">Choose a point of interest</option>
               {poiOptions.map((poi) => <option key={poi.id} value={poi.id}>{poi.name}</option>)}
             </select>
             <small>{poiOptions.length
-              ? "Choose a POI, select Add VR stop, then click the model where visitors should approach it."
-              : "No POIs are available for this landmark. Ask the Curator to add a POI and complete its AR content."}</small>
+              ? "Choose a point of interest, select Add point-of-interest marker, then click the model where visitors should approach it."
+              : "No points of interest are available for this site. Ask the Curator to add one and complete its content."}</small>
             {selectedPoi && <small>{selectedPoi.contentTypes.join(", ")}</small>}
           </div>}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
             {allowStops && <button type="button" className={commonStyles.btnPrimary}
               disabled={disabled || modelStatus !== "ready" || !selectedPoi || stops.length >= MAX_TOUR_STOPS}
-              onClick={() => startPlacement("stop")}>Add VR stop</button>}
+              onClick={() => startPlacement("stop")}>Add point-of-interest marker</button>}
             {enabled && <button type="button" className={commonStyles.btnOutline}
               disabled={disabled || modelStatus !== "ready"}
               onClick={() => startPlacement("spawn")}>Place spawn</button>}
@@ -191,16 +191,16 @@ const ModelSpawnPointEditor = ({
           <small role="status" style={{ display: "block", minHeight: "1.1rem", marginTop: "0.45rem", color: "#d4af37" }}>
             {modelStatus === "error" ? "This GLB could not be previewed. Check the export and choose the file again."
               : modelStatus === "loading" ? "Loading model preview…"
-                : placementMessage || "Drag to orbit and zoom in before placing a stop."}
+                : placementMessage || "Drag to orbit and zoom in before placing a point-of-interest marker."}
           </small>
           {stops.length > 0 && <ol>
             {stops.map((stop) => {
               const poi = poiOptions.find((option) => option.id === stop.poiId);
               return <li key={stop.id} style={{ marginBottom: 6 }}>
-                {poi?.name || "POI no longer available"}{" "}
+                {poi?.name || "Point of Interest no longer available"}{" "}
                 <button type="button" className={commonStyles.btnOutline}
                   disabled={disabled}
-                  aria-label={`Remove stop for ${poi?.name || "unavailable POI"}`}
+                  aria-label={`Remove point-of-interest marker for ${poi?.name || "unavailable point of interest"}`}
                   onClick={() => onStopsChange(stops.filter((item) => item.id !== stop.id))}>Remove</button>
               </li>;
             })}

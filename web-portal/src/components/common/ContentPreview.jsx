@@ -103,7 +103,7 @@ const ContentPreview = ({ content, poiNames = {}, showRawData = false }) => {
             )}
             {exhibits.length > 0 && (
               <details style={previewPanelStyle}>
-                <summary>{exhibits.length} VR stops</summary>
+                <summary>{exhibits.length} points of interest</summary>
                 <ol>
                   {exhibits.map(({ anchor, poiId }) => <li key={anchor}>{poiNames[poiId] || poiId}</li>)}
                 </ol>

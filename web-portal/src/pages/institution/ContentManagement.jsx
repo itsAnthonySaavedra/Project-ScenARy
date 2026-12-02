@@ -51,7 +51,7 @@ import { useActiveLandmark } from "../../context/ActiveLandmarkContext";
 import { useCuratorSetup } from "../../context/CuratorSetupContext";
 
 const getAudienceLabel = (scope) => (
-  scope === "Landmark" ? "Whole site" : scope === "POI" ? "One visitor stop" : scope
+  scope === "Landmark" ? "Whole site" : scope === "POI" ? "One point of interest" : scope
 );
 
 const InstituteContentManagement = () => {
@@ -209,7 +209,7 @@ const InstituteContentManagement = () => {
           id: item.id,
           institutionId: item.data().institutionId,
           targetKey: `pois:${item.id}`,
-          name: item.data().name || "Unnamed POI",
+          name: item.data().name || "Unnamed point of interest",
           collectionName: "pois",
           scope: "POI",
           landmarkId: item.data().landmarkId,
@@ -251,7 +251,7 @@ const InstituteContentManagement = () => {
       (error) => {
         console.error("Unable to receive POI assignment updates:", error);
         setContentLoadError(
-          getFirebaseErrorMessage(error, "Unable to load POI assignment targets."),
+          getFirebaseErrorMessage(error, "Unable to load point-of-interest assignment targets."),
         );
       },
     );
@@ -361,7 +361,7 @@ const InstituteContentManagement = () => {
     );
     if (!target || target.institutionId !== userInstitutionId.trim()) {
       handledPoiContentRoute.current = routeKey;
-      setFormError("That visitor stop is not available in your institution.");
+      setFormError("That point of interest is not available in your institution.");
       return;
     }
 
@@ -370,7 +370,7 @@ const InstituteContentManagement = () => {
       if (!item) return;
       if (getContentScope(item) !== "POI") {
         handledPoiContentRoute.current = routeKey;
-        setFormError("Only visitor-stop content can be edited from a visitor stop.");
+        setFormError("Only point-of-interest content can be edited from a point of interest.");
         return;
       }
       handledPoiContentRoute.current = routeKey;
@@ -382,7 +382,7 @@ const InstituteContentManagement = () => {
     const initialType = requestedType || nextType || "Information";
     if (nextType && initialType !== nextType) {
       handledPoiContentRoute.current = routeKey;
-      setFormError(`Create and publish ${nextType} next for this visitor stop.`);
+      setFormError(`Create and publish ${nextType} next for this point of interest.`);
       return;
     }
 
@@ -460,7 +460,7 @@ const InstituteContentManagement = () => {
     const target = activeAssignmentTargets.find((item) => item.targetKey === selectedTargetId);
     if (!target || selectedContentIds.length === 0) return;
     if (target.scope !== "Landmark") {
-      setBulkMessage("Visitor-stop items are created and attached from the Visitor Stops page.");
+      setBulkMessage("Point-of-interest items are created and attached from the Points of Interest page.");
       return;
     }
     const compatibleIds = selectedContentIds.filter((id) => {
@@ -544,15 +544,15 @@ const InstituteContentManagement = () => {
       : null;
     const saveTarget = requestedPoiTarget || selectedAssignmentTarget;
     if (!isEditMode && requestedPoiTarget) {
-      setFormError("Create visitor-stop content from the Visitor Stops page so it is attached to the correct stop.");
+      setFormError("Create point-of-interest content from the Points of Interest page so it is attached to the correct point of interest.");
       return;
     }
     if (!isEditMode && (!saveTarget || saveTarget.scope !== "Landmark" || formScope !== "Landmark")) {
-      setFormError("Choose a site in Information Management. Visitor-stop content is created from the Visitor Stops page.");
+      setFormError("Choose a site in Information Management. Point-of-interest content is created from the Points of Interest page.");
       return;
     }
     if (formTargetKey && !selectedAssignmentTarget) {
-      setFormError("Choose an available site or visitor stop before saving.");
+      setFormError("Choose an available site or point of interest before saving.");
       return;
     }
     if (saveTarget && saveTarget.scope !== formScope) {
@@ -576,7 +576,7 @@ const InstituteContentManagement = () => {
       !["Information", "Fun Fact", "Quiz"].includes(selectedType) &&
       !editingLegacyPoiContent
     ) {
-      setFormError("Only Information, Fun Fact, and Quiz content can be added to POIs.");
+      setFormError("Only Information, Fun Fact, and Quiz content can be added to points of interest.");
       return;
     }
     if (
@@ -738,7 +738,7 @@ const InstituteContentManagement = () => {
           setSaveWarning(
             getFirebaseErrorMessage(
               assignmentError,
-              "Content was saved, but it could not be assigned to the selected site or visitor stop. Select it in the list and retry the assignment.",
+              "Content was saved, but it could not be assigned to the selected site or point of interest. Select it in the list and retry the assignment.",
             ),
           );
         }
@@ -1032,12 +1032,12 @@ const InstituteContentManagement = () => {
           }}
         >
           <strong style={{ color: "#f3d16f" }}>
-            {isSiteContentStep ? "For the whole site" : "For your visitor stop"}
+            {isSiteContentStep ? "For the whole site" : "For your point of interest"}
           </strong>
           <p style={{ margin: "6px 0 12px", color: "#ccc" }}>
             {isSiteContentStep
               ? "Create and publish Information, then a Fun Fact, then a Quiz. Each item is attached to the selected site automatically."
-              : "Create a visitor stop first. From that stop, create and publish Information, then a Fun Fact, then a Quiz; each item will be attached automatically."}
+              : "Create a point of interest first. From it, create and publish Information, then a Fun Fact, then a Quiz; each item will be attached automatically."}
           </p>
           {isSiteContentStep ? (
             <button
@@ -1053,7 +1053,7 @@ const InstituteContentManagement = () => {
               to="/institution/pois"
               className={commonStyles.btnPrimary}
             >
-              Create or select a visitor stop
+              Create or select a point of interest
             </Link>
           )}
         </section>
@@ -1179,7 +1179,7 @@ const InstituteContentManagement = () => {
 
       <p style={{ color: "#888", marginBottom: "1.5rem" }}>
         Use the filters to find existing content. New whole-site items are attached to the selected site automatically.
-        Create visitor-stop Information, Fun Facts, and Quizzes from the Visitor Stops page so each item is attached to the right stop.
+        Create point-of-interest Information, Fun Facts, and Quizzes from the Points of Interest page so each item is attached to the right point of interest.
       </p>
 
       {selectedContentIds.length > 0 && (
@@ -1260,10 +1260,10 @@ const InstituteContentManagement = () => {
                   <td>
                     {getContentScope(item) === "POI" ? (
                       <span
-                        title="Visitor-stop content is created and attached from the Visitor Stops page."
+                        title="Point-of-interest content is created and attached from the Points of Interest page."
                         style={{ color: "#a8a29e", fontSize: ".8rem" }}
                       >
-                        Visitor Stops
+                        Points of Interest
                       </span>
                     ) : (
                     <button
@@ -1283,7 +1283,15 @@ const InstituteContentManagement = () => {
                     </button>
                     )}
                   </td>
-                  <td style={{ color: "#fff", fontWeight: "500" }}>{item.title}</td>
+                  <td style={{ color: "#fff", fontWeight: "500" }}>
+                    {item.title}
+                    {item.revisionOf && (
+                      <small style={{ display: "block", maxWidth: 280, color: "#aaa", marginTop: 4 }}>
+                        Revision of {contents.find((entry) => entry.id === item.revisionOf)?.title || "a previous model"}.
+                        The current published version, if any, stays live until this is approved.
+                      </small>
+                    )}
+                  </td>
                   <td>
                     <span style={{ color: "#4ade80", whiteSpace: "nowrap" }}>
                       <i className="fa-solid fa-link" style={{ marginRight: "0.4rem" }} />
@@ -1493,10 +1501,10 @@ const InstituteContentManagement = () => {
               color: "#ddd",
             }}
           >
-            <strong>{formScope === "POI" ? "Visitor-stop content" : "Whole-site content"}</strong>
+            <strong>{formScope === "POI" ? "Point-of-interest content" : "Whole-site content"}</strong>
             <p style={{ margin: "4px 0 0", color: "#aaa" }}>
               {formScope === "POI"
-                ? `This existing item belongs to ${contentFormTarget?.name || "its visitor stop"}. Create new visitor-stop items from Visitor Stops.`
+                ? `This existing item belongs to ${contentFormTarget?.name || "its point of interest"}. Create new point-of-interest items from Points of Interest.`
                 : isEditMode
                   ? `This existing item belongs to ${contentFormTarget?.name || "the active site"}. Its current assignment will be preserved.`
                   : `This item will appear across ${contentFormTarget?.name || "the active site"} and will be attached automatically.`}
@@ -1546,7 +1554,7 @@ const InstituteContentManagement = () => {
             </select>
             {formScope === "POI" && (
               <small style={{ color: "#888" }}>
-                POIs can use Information, Fun Fact, and Quiz content. VR models remain limited to landmarks.
+                Points of Interest can use Information, Fun Fact, and Quiz content. VR models remain limited to sites.
               </small>
             )}
             {requiredFormType && (
@@ -1555,7 +1563,7 @@ const InstituteContentManagement = () => {
               </small>
             )}
             <small style={{ display: "block", color: "#888", marginTop: 6 }}>
-              Information, quizzes, and VR models can be reused across targets; limits apply per Landmark or POI assignment. Fun Facts are unlimited.
+              Information, quizzes, and VR models can be reused across targets; limits apply per site or point-of-interest assignment. Fun Facts are unlimited.
             </small>
             {!hasPublishedInstitutionARContent(contents) && (
               <small role="status" style={{ display: "block", color: "#fbbf24", marginTop: 6 }}>

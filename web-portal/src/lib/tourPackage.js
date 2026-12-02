@@ -135,7 +135,7 @@ export function readTourManifest(raw) {
   const exhibits = raw.exhibits.map((stop, index) => {
     const { anchor, poiId } = stop ?? {};
     if (typeof anchor !== "string" || !anchor || anchor !== anchor.trim() || anchor.length > 160 ||
-      names.has(anchor) || !isTourDocumentId(poiId)) throw new Error(`Trigger ${index + 1} has a duplicate anchor or an invalid POI ID.`);
+      names.has(anchor) || !isTourDocumentId(poiId)) throw new Error(`Trigger ${index + 1} has a duplicate anchor or an invalid point-of-interest ID.`);
     names.add(anchor);
     return { anchor, poiId };
   });
@@ -147,7 +147,7 @@ export function resolveTourLandmarkId(manifest, pois) {
   const landmarkId = manifest.landmarkId || byId.get(manifest.exhibits[0].poiId)?.landmarkId;
   if (!isTourDocumentId(landmarkId) ||
     manifest.exhibits.some(({ poiId }) => byId.get(poiId)?.landmarkId !== landmarkId)) {
-    throw new Error("A stop links to a POI that was removed or belongs to a different landmark. Update the stop and try again.");
+    throw new Error("A point-of-interest marker links to a point of interest that was removed or belongs to a different site. Update the marker and try again.");
   }
   return landmarkId;
 }
@@ -166,8 +166,8 @@ export function validateTourRecords(manifest, landmark, pois, contents, options)
     if (!poi) {
       const name = poiNames.get(poiId);
       throw new Error(name
-        ? `Ask the Curator to add complete AR content to “${name}”, or choose another POI for this stop.`
-        : "A linked POI no longer belongs to this institution. Choose another POI for this stop.");
+        ? `Ask the Curator to add complete content to “${name}”, or choose another point of interest for this marker.`
+        : "A linked point of interest no longer belongs to this institution. Choose another point of interest for this marker.");
     }
     return { anchor, ...poi };
   });
@@ -299,7 +299,7 @@ const positionOf = (point) => ["x", "y", "z"].map((axis) => {
 
 export async function createPlacedTour(file, landmarkId, stops, spawnPoint) {
   if (!isTourDocumentId(landmarkId) || !Array.isArray(stops) || stops.length < 1 || stops.length > MAX_TOUR_STOPS) {
-    throw new Error(`Choose a landmark and place between 1 and ${MAX_TOUR_STOPS} VR stops.`);
+    throw new Error(`Choose a site and place between 1 and ${MAX_TOUR_STOPS} point-of-interest markers.`);
   }
   const { scene, binaryOffset } = await inspectTourModel(file);
   const roots = scene.scenes[scene.scene].nodes;
