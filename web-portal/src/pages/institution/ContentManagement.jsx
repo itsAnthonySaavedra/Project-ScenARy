@@ -49,7 +49,6 @@ import { useAuth } from "../../context/AuthContext";
 import LandmarkDiscussion from "../../components/common/LandmarkDiscussion";
 import { useActiveLandmark } from "../../context/ActiveLandmarkContext";
 import { useCuratorSetup } from "../../context/CuratorSetupContext";
-import { findOtherPoiAssignment } from "../../lib/poiContentAssignments";
 
 const getAudienceLabel = (scope) => (
   scope === "Landmark" ? "Whole site" : scope === "POI" ? "One visitor stop" : scope
@@ -325,12 +324,17 @@ const InstituteContentManagement = () => {
   }, []);
 
   const handleDuplicateClick = (item) => {
-    if (isTourPackage(item) || normalizeContentType(item.type) === MODEL_CONTENT_TYPE) return;
+    if (
+      isTourPackage(item) ||
+      normalizeContentType(item.type) === MODEL_CONTENT_TYPE ||
+      getContentScope(item) === "POI"
+    ) return;
     const data = item.data || {};
-    handleOpenCreateModal();
+    const targetKey = `landmarks:${contentLandmarkId}`;
+    handleOpenCreateModal("Landmark", targetKey);
     setFormTitle(`${item.title || "Untitled content"} (copy)`);
-    setFormScope(getContentScope(item));
-    setFormTargetKey("");
+    setFormScope("Landmark");
+    setFormTargetKey(targetKey);
     setFormStatus("Awaiting Content");
     setSelectedType(normalizeContentType(item.type || ""));
     setFormInfoDesc(data.description || "");
@@ -455,25 +459,9 @@ const InstituteContentManagement = () => {
   const assignSelectedContent = async () => {
     const target = activeAssignmentTargets.find((item) => item.targetKey === selectedTargetId);
     if (!target || selectedContentIds.length === 0) return;
-    if (target.collectionName === "pois") {
-      const alreadyUsed = selectedContentIds
-        .map((id) => contents.find((item) => item.id === id))
-        .filter(Boolean)
-        .map((item) => ({
-          item,
-          poi: findOtherPoiAssignment(
-            item,
-            assignmentTargets.filter((assignment) => assignment.collectionName === "pois"),
-            target.id,
-          ),
-        }))
-        .find((entry) => entry.poi);
-      if (alreadyUsed) {
-        setBulkMessage(
-          `"${alreadyUsed.item.title || alreadyUsed.item.type}" is already added to ${alreadyUsed.poi.name}. Information for a visitor stop can only be used at one stop.`,
-        );
-        return;
-      }
+    if (target.scope !== "Landmark") {
+      setBulkMessage("Visitor-stop items are created and attached from the Visitor Stops page.");
+      return;
     }
     const compatibleIds = selectedContentIds.filter((id) => {
       const item = contents.find((content) => content.id === id);
@@ -555,6 +543,14 @@ const InstituteContentManagement = () => {
       ? assignmentTargets.find((target) => target.targetKey === formTargetKey)
       : null;
     const saveTarget = requestedPoiTarget || selectedAssignmentTarget;
+    if (!isEditMode && requestedPoiTarget) {
+      setFormError("Create visitor-stop content from the Visitor Stops page so it is attached to the correct stop.");
+      return;
+    }
+    if (!isEditMode && (!saveTarget || saveTarget.scope !== "Landmark" || formScope !== "Landmark")) {
+      setFormError("Choose a site in Information Management. Visitor-stop content is created from the Visitor Stops page.");
+      return;
+    }
     if (formTargetKey && !selectedAssignmentTarget) {
       setFormError("Choose an available site or visitor stop before saving.");
       return;
@@ -960,7 +956,8 @@ const InstituteContentManagement = () => {
   const activeAssignmentTargets = assignmentTargets.filter(
     (target) => target.id === contentLandmarkId || target.landmarkId === contentLandmarkId,
   );
-  const activeSelectedTargetId = activeAssignmentTargets.some(
+  const bulkAssignmentTargets = activeAssignmentTargets.filter((target) => target.scope === "Landmark");
+  const activeSelectedTargetId = bulkAssignmentTargets.some(
     (target) => target.targetKey === selectedTargetId,
   ) ? selectedTargetId : "";
   const activeTargetIds = new Set(activeAssignmentTargets.map((target) => target.id));
@@ -992,6 +989,17 @@ const InstituteContentManagement = () => {
   const previewLandmarkId = currentContent?.data?.landmarkId || previewTarget?.landmarkId || currentContent?.targetId;
   const previewLandmark = institutionLandmarks.find((item) => item.id === previewLandmarkId);
   const formAssignmentTarget = assignmentTargets.find((target) => target.targetKey === formTargetKey);
+  const existingFormContent = contents.find((item) => item.id === editDocId);
+  const requestedPoiFormTarget = requestedPoiId
+    ? assignmentTargets.find((target) => target.collectionName === "pois" && target.id === requestedPoiId)
+    : null;
+  const contentFormTarget = formAssignmentTarget || requestedPoiFormTarget ||
+    assignmentTargets.find((target) =>
+      target.id === existingFormContent?.targetId || target.contentIds?.includes(editDocId),
+    ) ||
+    (formScope === "Landmark"
+      ? assignmentTargets.find((target) => target.collectionName === "landmarks" && target.id === contentLandmarkId)
+      : null);
   const requiredFormType = !isEditMode && formAssignmentTarget
     ? getNextRequiredContentType(formAssignmentTarget, contents)
     : "";
@@ -1009,7 +1017,7 @@ const InstituteContentManagement = () => {
       <PageHeader
         eyebrow="Curator workspace"
         title="Information Management"
-        description="Create the information, fun facts, and quizzes visitors will see across your site or at a specific visitor stop."
+        description="Create and manage information that visitors can access across your selected site."
       />
       {(isSiteContentStep || isVisitorStopContentStep) && (
         <section
@@ -1160,18 +1168,18 @@ const InstituteContentManagement = () => {
           </label>
           <button
             className={tableStyles.btnAdd}
-            onClick={handleOpenCreateModal}
-            disabled={!userInstitutionId}
+            onClick={() => handleOpenCreateModal("Landmark", `landmarks:${contentLandmarkId}`)}
+            disabled={!userInstitutionId || !contentLandmarkId}
             style={{ height: 42 }}
           >
-            <i className="fa-solid fa-plus"></i> Create information
+            <i className="fa-solid fa-plus"></i> Create site content
           </button>
         </div>
       </div>
 
       <p style={{ color: "#888", marginBottom: "1.5rem" }}>
-        Use the filters to find content. <strong style={{ color: "#ccc" }}>Whole site</strong> is seen across the site;
-        <strong style={{ color: "#ccc" }}> One visitor stop</strong> is seen only at that location.
+        Use the filters to find existing content. New whole-site items are attached to the selected site automatically.
+        Create visitor-stop Information, Fun Facts, and Quizzes from the Visitor Stops page so each item is attached to the right stop.
       </p>
 
       {selectedContentIds.length > 0 && (
@@ -1185,8 +1193,8 @@ const InstituteContentManagement = () => {
             onChange={(event) => setSelectedTargetId(event.target.value)}
             style={{ maxWidth: 320 }}
           >
-            <option value="">Choose a site or visitor stop...</option>
-            {activeAssignmentTargets.map((target) => (
+            <option value="">Choose a site...</option>
+            {bulkAssignmentTargets.map((target) => (
               <option key={target.targetKey} value={target.targetKey}>
                 {getAudienceLabel(target.scope)}: {target.name}
               </option>
@@ -1250,16 +1258,12 @@ const InstituteContentManagement = () => {
               filteredContents.map((item) => (
                 <tr key={item.id}>
                   <td>
-                    {getContentScope(item) === "POI" &&
-                    findOtherPoiAssignment(
-                      item,
-                      assignmentTargets.filter((target) => target.collectionName === "pois"),
-                    ) ? (
+                    {getContentScope(item) === "POI" ? (
                       <span
-                        title={`Already assigned to ${findOtherPoiAssignment(item, assignmentTargets.filter((target) => target.collectionName === "pois")).name}`}
+                        title="Visitor-stop content is created and attached from the Visitor Stops page."
                         style={{ color: "#a8a29e", fontSize: ".8rem" }}
                       >
-                        Already assigned
+                        Visitor Stops
                       </span>
                     ) : (
                     <button
@@ -1356,7 +1360,9 @@ const InstituteContentManagement = () => {
                           <i className="fa-solid fa-edit"></i>
                         </button>
                       )}
-                      {!isTourPackage(item) && normalizeContentType(item.type) !== MODEL_CONTENT_TYPE && (
+                      {!isTourPackage(item) &&
+                        normalizeContentType(item.type) !== MODEL_CONTENT_TYPE &&
+                        getContentScope(item) !== "POI" && (
                         <button
                           className={tableStyles.btnAction}
                           onClick={() => handleDuplicateClick(item)}
@@ -1476,6 +1482,26 @@ const InstituteContentManagement = () => {
               {formError}
             </div>
           )}
+          <div
+            role="status"
+            style={{
+              padding: 12,
+              marginBottom: 16,
+              borderRadius: 8,
+              background: "rgba(212,175,55,.07)",
+              border: "1px solid rgba(212,175,55,.25)",
+              color: "#ddd",
+            }}
+          >
+            <strong>{formScope === "POI" ? "Visitor-stop content" : "Whole-site content"}</strong>
+            <p style={{ margin: "4px 0 0", color: "#aaa" }}>
+              {formScope === "POI"
+                ? `This existing item belongs to ${contentFormTarget?.name || "its visitor stop"}. Create new visitor-stop items from Visitor Stops.`
+                : isEditMode
+                  ? `This existing item belongs to ${contentFormTarget?.name || "the active site"}. Its current assignment will be preserved.`
+                  : `This item will appear across ${contentFormTarget?.name || "the active site"} and will be attached automatically.`}
+            </p>
+          </div>
           <div className={commonStyles.formGroup}>
             <label>Title</label>
             <input
@@ -1537,72 +1563,6 @@ const InstituteContentManagement = () => {
               </small>
             )}
           </div>
-
-          <div className={commonStyles.formGroup}>
-            <label>Where should visitors see this?</label>
-            <select
-              className={commonStyles.formControl}
-              value={formScope}
-              onChange={(e) => {
-                const nextScope = e.target.value;
-                setFormScope(nextScope);
-                const nextTarget = assignmentTargets.find((target) =>
-                  target.scope === nextScope &&
-                  (target.id === contentLandmarkId || target.landmarkId === contentLandmarkId),
-                );
-                setFormTargetKey(nextTarget?.targetKey || "");
-                const nextType = nextTarget ? getNextRequiredContentType(nextTarget, contents) : "";
-                if (nextType) setSelectedType(nextType);
-                if (
-                  !isEditMode &&
-                  nextScope === "POI" &&
-                  !nextType &&
-                  selectedType &&
-                  !["Information", "Fun Fact", "Quiz"].includes(selectedType)
-                ) {
-                  setSelectedType("");
-                }
-              }}
-              required
-            >
-              <option value="">Choose where it appears</option>
-              {CONTENT_SCOPES.map((scope) => (
-                <option key={scope} value={scope}>
-                  {getAudienceLabel(scope)}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {!isEditMode && formScope && (
-            <div className={commonStyles.formGroup}>
-              <label htmlFor="institution-content-target">Attach this item to a site or visitor stop</label>
-              <select
-                id="institution-content-target"
-                className={commonStyles.formControl}
-                value={formTargetKey}
-                onChange={(event) => {
-                  const targetKey = event.target.value;
-                  setFormTargetKey(targetKey);
-                  const target = assignmentTargets.find((item) => item.targetKey === targetKey);
-                  const nextType = target ? getNextRequiredContentType(target, contents) : "";
-                  if (nextType) setSelectedType(nextType);
-                }}
-              >
-                <option value="">Save without assigning yet</option>
-                {assignmentTargets
-                  .filter((target) => target.scope === formScope)
-                  .map((target) => (
-                    <option key={target.targetKey} value={target.targetKey}>
-                      {getAudienceLabel(target.scope)}: {target.name}
-                    </option>
-                  ))}
-              </select>
-              <small style={{ color: "#888" }}>
-                The selected target will be linked when you save; you do not need to select the item again afterward.
-              </small>
-            </div>
-          )}
 
           {normalizeContentType(selectedType) !== MODEL_CONTENT_TYPE && (
             <div className={commonStyles.formGroup}>

@@ -4,7 +4,9 @@ import { getAuth, onAuthStateChanged } from "firebase/auth";
 import { QRCodeCanvas } from "qrcode.react";
 import { Link, useSearchParams } from "react-router-dom";
 import commonStyles from "../../components/common/Common.module.css";
+import tableStyles from "../../components/common/Tables.module.css";
 import PageHeader from "../../components/common/PageHeader";
+import PoiContentModal from "../../components/common/PoiContentModal";
 import { db } from "../../lib/firebase";
 import { getContentScope } from "../../lib/contentScope";
 import {
@@ -40,6 +42,7 @@ const POIManagement = ({ adminMode = false }) => {
   const [contents, setContents] = useState([]);
   const [selectedContentIds, setSelectedContentIds] = useState([]);
   const [selectedPoiId, setSelectedPoiId] = useState(null);
+  const [poiContentDraft, setPoiContentDraft] = useState(null);
   const [form, setForm] = useState({
     institutionId: "",
     landmarkId: "",
@@ -635,9 +638,9 @@ const POIManagement = ({ adminMode = false }) => {
       >
         <strong style={{ color: "#f3d16f" }}>To publish a visitor stop</strong>
         <ol style={{ margin: "8px 0 0", paddingLeft: 22, color: "#ccc" }}>
-          <li>Create and publish Information, then a Fun Fact, then a Quiz in <Link to="/institution/content" style={{ color: "#f3d16f" }}>Information Management</Link>.</li>
+          <li>Use the stop’s <strong>Create Information</strong>, <strong>Create Fun Fact</strong>, and <strong>Create Quiz</strong> buttons. Each item is attached to this stop automatically and must be completed in order.</li>
           <li>Add one photo reference that shows the stop and plaque/sign, then enter its measured width.</li>
-          <li>Generate the site QR code once if it has not been set up, then add the three published items and publish the stop.</li>
+          <li>Generate the site QR code once if it has not been set up, then publish the completed stop.</li>
         </ol>
       </section>
     )}
@@ -978,7 +981,9 @@ const POIManagement = ({ adminMode = false }) => {
                 </small>
               )}
               {availableContent.length === 0 ? (
-                <small style={{ color: "#888" }}>No available stop information found. Create it from Information Management first.</small>
+                <small style={{ color: "#888" }}>
+                  No existing visitor-stop content is available to attach. Create the required item from this stop’s Create button.
+                </small>
               ) : contents.filter((item) =>
                 getContentScope(item) === "POI" &&
                 (adminMode || ["Information", "Fun Fact", "Quiz"].includes(normalizeContentType(item.type))),
@@ -1120,16 +1125,48 @@ const POIManagement = ({ adminMode = false }) => {
                         </div>
                         {poi.markerImageUrl && Number.isFinite(poi.markerWidthMeters) && <div style={{ color: "#4ade80", fontSize: 12, marginTop: 4 }}>Plaque photo and width saved ({poi.markerWidthMeters} m)</div>}
                         {poiContent.length > 0 && (
-                          <div style={{ display: "grid", gap: 4, marginTop: 4 }}>
-                            {poiContent.map((content) => (
-                              <Link
-                                key={content.id}
-                                to={`/institution/content?poiId=${encodeURIComponent(poi.id)}&contentId=${encodeURIComponent(content.id)}`}
-                                style={{ color: "#aaa", fontSize: 12 }}
-                              >
-                                Edit {content.type}: {content.title || "Untitled"}
-                              </Link>
-                            ))}
+                          <div className={tableStyles.tableContainer} style={{ marginTop: 10, padding: 8 }}>
+                            <table className={tableStyles.adminTable}>
+                              <thead>
+                                <tr>
+                                  <th>Title</th>
+                                  <th>Type</th>
+                                  <th>Status</th>
+                                  <th>Quality</th>
+                                  <th>Actions</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {poiContent.map((content) => {
+                                  const ready = isContentReady(content);
+                                  return (
+                                    <tr key={content.id}>
+                                      <td style={{ color: "#fff", fontWeight: 500 }}>{content.title || "Untitled"}</td>
+                                      <td>{normalizeContentType(content.type)}</td>
+                                      <td>
+                                        <span style={{ color: content.status === "Published" ? "#4ade80" : "#fbbf24" }}>
+                                          {content.status || "Draft"}
+                                        </span>
+                                      </td>
+                                      <td>
+                                        <span style={{ color: ready ? "#4ade80" : "#fbbf24" }}>
+                                          {ready ? "Ready" : "Needs attention"}
+                                        </span>
+                                      </td>
+                                      <td>
+                                        <Link
+                                          className={tableStyles.btnAction}
+                                          to={`/institution/content?poiId=${encodeURIComponent(poi.id)}&contentId=${encodeURIComponent(content.id)}`}
+                                          title={`Edit ${content.title || content.type} in Information Management`}
+                                        >
+                                          Edit
+                                        </Link>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
                           </div>
                         )}
                         {!poiContent.length && (
@@ -1143,12 +1180,22 @@ const POIManagement = ({ adminMode = false }) => {
                               Complete and publish the existing {nextPoiContentType} item above before continuing.
                             </span>
                           ) : (
-                            <Link
-                              to={`/institution/content?poiId=${encodeURIComponent(poi.id)}&type=${encodeURIComponent(nextPoiContentType)}`}
-                              style={{ display: "inline-block", marginTop: 4, color: "#f3d16f", fontSize: 12 }}
+                            <button
+                              type="button"
+                              className={commonStyles.btnOutline}
+                              onClick={() => setPoiContentDraft({ poi, type: nextPoiContentType })}
+                              style={{
+                                display: "inline-block",
+                                marginTop: 4,
+                                padding: "6px 10px",
+                                color: "#f3d16f",
+                                fontSize: 12,
+                                textTransform: "none",
+                                letterSpacing: 0,
+                              }}
                             >
-                              Create {nextPoiContentType} in Information Management
-                            </Link>
+                              Create {nextPoiContentType}
+                            </button>
                           )
                         )}
                       </div>
@@ -1166,6 +1213,17 @@ const POIManagement = ({ adminMode = false }) => {
           </div>;
         })}</div>
       </div>
+    )}
+    {poiContentDraft && (
+      <PoiContentModal
+        key={`${poiContentDraft.poi.id}/${poiContentDraft.type}`}
+        institutionId={institutionId}
+        poi={poiContentDraft.poi}
+        type={poiContentDraft.type}
+        contents={contents}
+        onClose={() => setPoiContentDraft(null)}
+        onSaved={() => loadData(institutionId)}
+      />
     )}
   </div>;
 };
