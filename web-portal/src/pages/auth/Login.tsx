@@ -18,7 +18,7 @@ const Login: React.FC = () => {
       : "institution";
   const isAdmin = loginType === "admin";
   const portalLabel = isAdmin
-    ? "Admin"
+    ? "System Admin"
     : loginType === "3d-modeler" ? "Model Creator" : "Curator";
 
   const [email, setEmail] = useState<string>("");
@@ -169,7 +169,7 @@ const Login: React.FC = () => {
           <div className={styles.authFooter}>
             <p style={{ fontSize: "0.8rem" }}>
               {isAdmin ? (
-                "Restricted area for ScenARy administrators only."
+                "Restricted area for ScenARy System Admins only."
               ) : loginType === "3d-modeler" ? (
                 <>
                   Sign in to your assigned Model Creator workspace.{" "}

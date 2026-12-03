@@ -61,7 +61,7 @@ export function ActiveLandmarkProvider({ children }) {
           setInstitutionId("");
           setLandmarks([]);
           setActiveLandmarkIdState("");
-          setError("Your account is not linked to an institution. Contact an administrator.");
+          setError("Your account is not linked to an institution. Contact a System Admin.");
           setLoading(false);
           return;
         }

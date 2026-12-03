@@ -233,7 +233,7 @@ const InstituteDashboard = () => {
                 <p role="alert" style={{ color: "#fca5a5" }}>{revenueError}</p>
             ) : (
                 <p style={{ color: "#a8a29e" }}>
-                    Revenue includes admin-granted day passes recorded for your institution. One-minute tests and phone purchases are not included.
+                    Revenue includes System Admin-granted day passes recorded for your institution. One-minute tests and phone purchases are not included.
                 </p>
             )}
 

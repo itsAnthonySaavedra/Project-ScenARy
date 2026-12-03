@@ -8,6 +8,7 @@ export const DISCUSSION_ATTACHMENT_TYPES = [
   "image/jpeg",
   "image/webp",
   "application/pdf",
+  "application/json",
   "video/mp4",
   "video/webm",
   "video/quicktime",
@@ -19,7 +20,7 @@ export function discussionAttachmentError(file) {
   if (file.size > MAX_DISCUSSION_ATTACHMENT_BYTES) return "Attachments must be 10 MB or smaller.";
   return DISCUSSION_ATTACHMENT_TYPES.includes(file.type)
     ? ""
-    : "Choose a PNG, JPG, WebP, PDF, MP4, WebM, or MOV file.";
+    : "Choose a PNG, JPG, WebP, PDF, JSON, MP4, WebM, or MOV file.";
 }
 
 export function discussionAttachmentUrl(raw) {

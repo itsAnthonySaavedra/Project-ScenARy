@@ -109,7 +109,7 @@ const FloorPlan = ({ adminMode = false }) => {
       setLandmarks(landmarkItems);
       setMessage(isInstitutionActive(institution)
         ? ""
-        : "This institution is inactive. Its saved floor plan is shown for administrative review.");
+        : "This institution is inactive. Its saved floor plan is shown for System Admin review.");
     } catch (error) {
       if (version !== floorPlanLoadVersion.current) return;
       console.error("Unable to load institution floor plan:", error);
@@ -342,9 +342,9 @@ const FloorPlan = ({ adminMode = false }) => {
       const code = error?.code || "unknown";
       let failureMessage;
       if (code === "storage/unauthorized") {
-        failureMessage = `Upload blocked: your account isn't authorized to upload floor plans for institution (${institutionId}). Confirm your curator profile is assigned to this institution or ask an admin to update your access.`;
+        failureMessage = `Upload blocked: your account isn't authorized to upload floor plans for institution (${institutionId}). Confirm your curator profile is assigned to this institution or ask a System Admin to update your access.`;
       } else if (code === "storage/cors-unsupported-method" || code === "storage/cors-unsupported-origin") {
-        failureMessage = "Upload blocked by browser CORS settings on the Storage bucket. Ask an administrator to check bucket CORS rules.";
+        failureMessage = "Upload blocked by browser CORS settings on the Storage bucket. Ask a System Admin to check bucket CORS rules.";
       } else if (code === "firestore/permission-denied" || code === "permission-denied") {
         failureMessage = "The file uploaded, but saving the floor-plan record was denied by Firestore rules.";
       } else {
@@ -506,9 +506,9 @@ const FloorPlan = ({ adminMode = false }) => {
     return (
       <div style={{ padding: 20, color: "#ccc" }}>
         <PageHeader
-          eyebrow="Administration"
+          eyebrow="System Administration"
           title="Floor Plan"
-          description="Select an institution to inspect its floor plan and points of interest. This admin view is read-only."
+          description="Select an institution to inspect its floor plan and points of interest. This System Admin view is read-only."
         />
         <div style={{ marginBottom: 20 }}>
           <label htmlFor="admin-floor-plan-institution" style={{ color: "#ddd" }}>
@@ -718,24 +718,6 @@ const FloorPlan = ({ adminMode = false }) => {
         title="Site Map"
         description="Choose the active site, upload its map or floor plan, then mark where each point of interest is located."
       />
-      {landmarks.length > 0 && (
-        <label htmlFor="curator-floor-plan-landmark" style={{ display: "block", maxWidth: 420, marginBottom: 16, color: "#fff" }}>
-          Active site
-          <select
-            id="curator-floor-plan-landmark"
-            className={commonStyles.formControl}
-            value={selectedLandmarkId}
-            onChange={handleLandmarkChange}
-            style={{ display: "block", marginTop: 6 }}
-          >
-            {landmarks.map((landmark) => (
-              <option key={landmark.id} value={landmark.id}>
-                {landmark.landmarkName || landmark.institutionName || landmark.id}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
       {floorPlanIsLegacy && (
         <p role="status" style={{ color: "#fbbf24", margin: "0 0 16px" }}>
           Showing the institution’s legacy floor plan. Uploading here creates a separate floor plan for {selectedLandmark?.landmarkName || "this landmark"}.

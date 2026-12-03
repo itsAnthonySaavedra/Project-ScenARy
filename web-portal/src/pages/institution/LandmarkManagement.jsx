@@ -16,6 +16,7 @@ import { writeAuditLog } from "../../lib/auditLog";
 import { syncGeneratedInstitutionTour } from "../../lib/generatedTours";
 import { getFirebaseErrorMessage } from "../../lib/firebaseErrorMessage";
 import { useActiveLandmark } from "../../context/ActiveLandmarkContext";
+import { useAuth } from "../../context/AuthContext";
 
 const landmarkPinIcon = L.divIcon({
   className: "",
@@ -57,6 +58,7 @@ const PinPlacementEvents = ({ enabled, onPickCoords }) => {
 };
 
 const LandmarkManagement = () => {
+  const { currentRole } = useAuth();
   const { activeLandmarkId, landmarks: contextLandmarks, setActiveLandmarkId } = useActiveLandmark();
   const [institutionId, setInstitutionId] = useState(null);
   const [landmarks, setLandmarks] = useState([]);
@@ -74,6 +76,7 @@ const LandmarkManagement = () => {
   const [form, setForm] = useState({
     name: "",
     description: "",
+    address: "",
     dayPassPriceCentavos: "",
     imageUrl: "",
     imageStoragePath: "",
@@ -140,7 +143,7 @@ const LandmarkManagement = () => {
               setInstitutionId(id);
               await loadData(id);
             } else {
-              setPageError("Your account is not linked to an institution. Contact an administrator.");
+              setPageError("Your account is not linked to an institution. Contact a System Admin.");
               setLoading(false);
             }
           } catch (error) {
@@ -180,6 +183,7 @@ const LandmarkManagement = () => {
       setForm({
         name: landmark.landmarkName || landmark.institutionName || "",
         description: landmark.info?.description ?? landmark.description ?? "",
+        address: landmark.address || "",
         dayPassPriceCentavos:
           Number.isSafeInteger(landmark.dayPassPriceCentavos) && landmark.dayPassPriceCentavos >= 0
             ? String(landmark.dayPassPriceCentavos / 100)
@@ -223,6 +227,8 @@ const LandmarkManagement = () => {
   const targetLandmark =
     isCreatingLandmark ? null : selectedLandmark || landmarks.find((item) => item.id === activeLandmarkId) || null;
   const visibleLandmarks = landmarks.filter((item) => item.id === activeLandmarkId);
+  const curatorCannotEditAdminFields =
+    currentRole === "institution" && !isCreatingLandmark;
 
   const beginLandmarkCreation = () => {
     setIsCreatingLandmark(true);
@@ -234,6 +240,7 @@ const LandmarkManagement = () => {
     setForm({
       name: "",
       description: "",
+      address: "",
       dayPassPriceCentavos: "",
       imageUrl: "",
       imageStoragePath: "",
@@ -417,8 +424,21 @@ const LandmarkManagement = () => {
     }
     const name = form.name.trim();
     const description = form.description.trim();
+    const address = form.address.trim();
     if (!name || !description) {
       setPageError("Enter both a landmark name and description.");
+      return;
+    }
+    if (
+      currentRole === "institution" &&
+      !imageFile &&
+      !form.imageUrl
+    ) {
+      setPageError("Upload a landmark picture before continuing setup.");
+      return;
+    }
+    if (currentRole === "institution" && form.dayPassPriceCentavos === "") {
+      setPageError("Enter a day-pass price before continuing setup. Enter 0 if the site is free.");
       return;
     }
     if (
@@ -486,6 +506,7 @@ const LandmarkManagement = () => {
           landmarkName: name,
           description,
           info: { description },
+          address,
           dayPassPriceCentavos: form.dayPassPriceCentavos === ""
             ? null
             : Math.round(Number(form.dayPassPriceCentavos) * 100),
@@ -512,6 +533,7 @@ const LandmarkManagement = () => {
           landmarkName: name,
           description,
           info: { description },
+          address,
           dayPassPriceCentavos: form.dayPassPriceCentavos === ""
             ? null
             : Math.round(Number(form.dayPassPriceCentavos) * 100),
@@ -582,6 +604,7 @@ const LandmarkManagement = () => {
         ...current,
         name,
         description,
+        address,
         ...(uploadedImage
           ? {
               imageUrl: uploadedImage.url,
@@ -633,7 +656,7 @@ const LandmarkManagement = () => {
         title="Site Details"
         description="Review your site’s name, visitor overview, map location, and publishing status."
       />
-      {institutionId && (
+      {institutionId && currentRole !== "institution" && (
         <div style={{ display: "flex", justifyContent: "flex-end", margin: "14px 0" }}>
           {isCreatingLandmark ? (
             <button
@@ -736,13 +759,13 @@ const LandmarkManagement = () => {
                 {savedReadiness.hasLandmarkVR ? "✓ Model Creator 3D experience" : "✕ Model Creator 3D experience missing"}
               </span>
               <span style={{ color: savedReadiness.hasCompletePoi ? "#4ade80" : "#f87171" }}>
-                {savedReadiness.hasCompletePoi ? "✓ Published point of interest with its information" : "✕ Published point of interest with its information missing"}
+                {savedReadiness.hasCompletePoi ? "✓ All points of interest published and complete" : "✕ Unpublished or incomplete points of interest"}
               </span>
             </div>
 
             {!savedReadiness.canPublish && (
               <small style={{ color: "#fbbf24", fontSize: 12.5 }}>
-                Publishing this site requires its details, whole-site Information + Quiz + Fun Fact, an approved Model Creator 3D experience, and at least one complete point of interest. Still needed:{" "}
+                Publishing this site requires its details, whole-site Information + Quiz + Fun Fact, an approved Model Creator 3D experience, and every point of interest to be published and complete. Still needed:{" "}
                 {savedReadiness.missing.join("; ")}.
               </small>
             )}
@@ -753,7 +776,7 @@ const LandmarkManagement = () => {
               <button
                 type="button"
                 className={commonStyles.btnOutline}
-                disabled={!selectedLandmarkId || updatingStatus || saving}
+                disabled={!selectedLandmarkId || updatingStatus || saving || currentRole === "institution"}
                 onClick={() => applyLandmarkPublishStatus("Unpublished")}
               >
                 {updatingStatus ? "Updating..." : "Unpublish / Hide"}
@@ -821,18 +844,36 @@ const LandmarkManagement = () => {
             placeholder="Site name"
             value={form.name}
             onChange={(e) => updateField("name", e.target.value)}
+            readOnly={curatorCannotEditAdminFields}
+            aria-label="Site name"
             required
           />
-          <textarea
-            className={commonStyles.formControl}
-            placeholder="Short overview for visitors"
-            rows={3}
-            value={form.description}
-            onChange={(e) => updateField("description", e.target.value)}
-            required
-          />
+          <label htmlFor="landmark-description" style={{ color: "#fff", display: "grid", gap: 6 }}>
+            Site description {currentRole === "institution" && <span style={{ color: "#f3d16f" }}>Required for setup</span>}
+            <textarea
+              id="landmark-description"
+              className={commonStyles.formControl}
+              placeholder="Short overview for visitors"
+              rows={3}
+              value={form.description}
+              onChange={(e) => updateField("description", e.target.value)}
+              aria-label="Short overview for visitors"
+            />
+          </label>
+          <label htmlFor="landmark-address" style={{ color: "#fff", display: "grid", gap: 6 }}>
+            Address or location (optional)
+            <input
+              id="landmark-address"
+              className={commonStyles.formControl}
+              type="text"
+              placeholder="e.g. 123 Main Street, Cebu City"
+              value={form.address}
+              onChange={(event) => updateField("address", event.target.value)}
+              readOnly={curatorCannotEditAdminFields}
+            />
+          </label>
           <label htmlFor="landmark-day-pass-price" style={{ color: "#fff", display: "grid", gap: 6 }}>
-            Day-pass price (₱)
+            Day-pass price (₱) {currentRole === "institution" && <span style={{ color: "#f3d16f" }}>Required for setup</span>}
             <input
               id="landmark-day-pass-price"
               className={commonStyles.formControl}
@@ -845,13 +886,13 @@ const LandmarkManagement = () => {
               onChange={(e) => updateField("dayPassPriceCentavos", e.target.value)}
             />
             <small style={{ color: "#888", fontWeight: 400 }}>
-              Optional. Enter the full price for one day in Philippine pesos.
+              Enter the full price for one day in Philippine pesos. Enter 0 if the site is free.
             </small>
           </label>
 
           <div style={{ padding: 12, borderRadius: 10, background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)" }}>
             <label htmlFor="landmark-image" style={{ color: "#fff", display: "block", marginBottom: 6 }}>
-              Landmark picture
+              Landmark picture {currentRole === "institution" && <span style={{ color: "#f3d16f" }}>Required for setup</span>}
             </label>
             <input
               id="landmark-image"
@@ -961,7 +1002,9 @@ const LandmarkManagement = () => {
             <label style={{ color: "#fff", display: "block", marginBottom: 6 }}>
               {isCreatingLandmark
                 ? "Pin Location (click the map to place the new site)"
-                : "Pin Location (drag pin or click map anytime)"}
+                : currentRole === "institution"
+                  ? "Map location (set by your System Admin)"
+                  : "Pin Location (drag pin or click map anytime)"}
             </label>
             <MapContainer
               key={selectedLandmarkId ? `pin-${selectedLandmarkId}` : "pin-unselected"}
@@ -975,14 +1018,14 @@ const LandmarkManagement = () => {
                 attribution="&copy; OpenStreetMap"
               />
               <PinPlacementEvents
-                enabled={Boolean(selectedLandmarkId || isCreatingLandmark)}
+                enabled={currentRole !== "institution" && Boolean(selectedLandmarkId || isCreatingLandmark)}
                 onPickCoords={(coords) => setDraftCoords(coords)}
               />
               {(selectedLandmarkId || (isCreatingLandmark && draftCoords)) && (
                 <Marker
                   position={activePinCoords}
                   icon={landmarkPinIcon}
-                  draggable={true}
+                  draggable={currentRole !== "institution"}
                   eventHandlers={{
                     dragend: (event) => {
                       const latlng = event.target.getLatLng();
@@ -1009,7 +1052,9 @@ const LandmarkManagement = () => {
                 <small style={{ color: "#aaa" }}>
                   {Number(draftCoords.lat).toFixed(6)}, {Number(draftCoords.lng).toFixed(6)}
                 </small>
-                {isCreatingLandmark ? (
+                {currentRole === "institution" ? (
+                  <small style={{ color: "#a8a29e" }}>Location set by your System Admin.</small>
+                ) : isCreatingLandmark ? (
                   <small style={{ color: "#f3d16f" }}>Location will be saved with the new site.</small>
                 ) : (
                   <button
@@ -1022,6 +1067,11 @@ const LandmarkManagement = () => {
                   </button>
                 )}
               </div>
+            )}
+            {currentRole === "institution" && selectedLandmarkId && !draftCoords && (
+              <small role="alert" style={{ display: "block", marginTop: 8, color: "#fbbf24" }}>
+                No map location is set. Ask your System Admin to add the landmark location before continuing setup.
+              </small>
             )}
           </div>
 
@@ -1228,6 +1278,11 @@ const LandmarkManagement = () => {
                 {(landmark.info?.description || landmark.description) && (
                   <p style={{ color: "#a8a29e", fontSize: 13, margin: "0 0 10px", lineHeight: 1.45 }}>
                     {landmark.info?.description || landmark.description}
+                  </p>
+                )}
+                {landmark.address && (
+                  <p style={{ color: "#d4c6a2", fontSize: 13, margin: "0 0 10px", overflowWrap: "anywhere" }}>
+                    <strong>Address:</strong> {landmark.address}
                   </p>
                 )}
                 <div style={{ color: "#888", fontSize: 12, marginBottom: 10 }}>

@@ -3,11 +3,11 @@ const firebaseErrorMessages = {
   "auth/invalid-credential": "The email or password is incorrect.",
   "auth/wrong-password": "The email or password is incorrect.",
   "auth/user-not-found": "The email or password is incorrect.",
-  "auth/user-disabled": "This account is disabled. Contact an administrator.",
+  "auth/user-disabled": "This account is disabled. Contact a System Admin.",
   "auth/too-many-requests": "Too many attempts. Wait a little and try again.",
   "auth/network-request-failed": "Unable to reach Firebase. Check your internet connection and try again.",
   "auth/requires-recent-login": "Sign out, sign back in, and try changing your password again.",
-  "auth/profile-update-failed": "Your password changed, but your account profile could not be updated. Contact an administrator before signing out.",
+  "auth/profile-update-failed": "Your password changed, but your account profile could not be updated. Contact a System Admin before signing out.",
   "auth/email-already-in-use": "This email address is already registered.",
   "auth/weak-password": "Choose a stronger password.",
   "permission-denied": "You do not have permission to complete this action.",
@@ -20,8 +20,8 @@ const firebaseErrorMessages = {
   "storage/unauthorized": "You do not have permission to upload this file.",
   "storage/retry-limit-exceeded": "The file transfer timed out. Check your connection and retry.",
   "storage/invalid-checksum": "The file transfer was incomplete. Retry the upload.",
-  "storage/quota-exceeded": "File storage is full or over its quota. Contact an administrator.",
-  "storage/bucket-not-found": "File storage is unavailable. Contact an administrator.",
+  "storage/quota-exceeded": "File storage is full or over its quota. Contact a System Admin.",
+  "storage/bucket-not-found": "File storage is unavailable. Contact a System Admin.",
 };
 
 export const getFirebaseErrorMessage = (error, fallback) => {

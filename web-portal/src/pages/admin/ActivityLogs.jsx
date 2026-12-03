@@ -65,13 +65,12 @@ const ActivityLogs = () => {
     action: log.action || "",
     entity: log.entityType || "",
     actor: log.actorName || usersById[log.actorId] || "System",
-    source: log.source || "",
   })));
 
   return (
     <div className={tableStyles.pageWrapper}>
       <PageHeader
-        eyebrow="Administration"
+        eyebrow="System Administration"
         title="Activity Logs"
         description="Review important actions recorded by the web portal."
       />
@@ -106,7 +105,6 @@ const ActivityLogs = () => {
                 <th>Action</th>
                 <th>Entity</th>
                 <th>Actor</th>
-                <th>Source</th>
               </tr>
             </thead>
             <tbody>
@@ -116,7 +114,6 @@ const ActivityLogs = () => {
                   <td>{log.action || "-"}</td>
                   <td>{log.entityType === "user" ? usersById[log.entityId] || "User" : log.entityType === "institution" ? institutions.find((item) => item.id === log.entityId)?.name || "Institution" : log.entityType || "-"}</td>
                   <td>{log.actorName || usersById[log.actorId] || (log.actorId ? "Unknown user" : "System")}</td>
-                  <td>{log.source || "-"}</td>
                 </tr>
               ))}
             </tbody>

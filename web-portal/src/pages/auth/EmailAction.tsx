@@ -53,7 +53,7 @@ const EmailAction: React.FC = () => {
           setError(
             getFirebaseErrorMessage(
               verificationError,
-              "This password setup link is invalid or has expired. Ask an administrator to send a new one.",
+              "This password setup link is invalid or has expired. Ask a System Admin to send a new one.",
             ),
           );
         }
@@ -73,7 +73,7 @@ const EmailAction: React.FC = () => {
     setError("");
 
     if (!actionCode || !email) {
-      setError("The password setup link could not be verified. Ask an administrator to send a new one.");
+      setError("The password setup link could not be verified. Ask a System Admin to send a new one.");
       return;
     }
     if (newPassword.length < 8) {
@@ -97,7 +97,7 @@ const EmailAction: React.FC = () => {
       setError(
         getFirebaseErrorMessage(
           resetError,
-          "Unable to set your password. The link may have expired; ask an administrator to send a new one.",
+          "Unable to set your password. The link may have expired; ask a System Admin to send a new one.",
         ),
       );
     } finally {

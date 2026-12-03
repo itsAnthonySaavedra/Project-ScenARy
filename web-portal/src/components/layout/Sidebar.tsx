@@ -19,7 +19,7 @@ const ActiveLandmarkPicker: React.FC = () => {
     loading,
     setActiveLandmarkId,
   } = useActiveLandmark();
-  const { blocked, error: setupError, locked, loading: setupLoading } = useCuratorSetup();
+  const { blocked, error: setupError, loading: setupLoading } = useCuratorSetup();
   const activeLandmark = landmarks.find((landmark) => landmark.id === activeLandmarkId);
 
   return (
@@ -41,7 +41,7 @@ const ActiveLandmarkPicker: React.FC = () => {
         <select
           id="active-landmark-picker"
           value={activeLandmarkId}
-          disabled={loading || setupLoading || blocked || Boolean(error || setupError) || locked}
+          disabled={loading || setupLoading || blocked || Boolean(error || setupError)}
           onChange={(event) => setActiveLandmarkId(event.target.value)}
           style={{
             width: "100%",
@@ -115,7 +115,7 @@ const InstitutionSidebarNavigation: React.FC<{ links: Array<{ path: string; icon
       })}
       {navigationLocked && (
         <p style={{ padding: "0 1rem", color: "var(--color-text-muted)", fontSize: "0.8rem" }}>
-          Need help? Contact your administrator. Logout is always available above.
+          Need help? Contact your System Admin. Logout is always available above.
         </p>
       )}
     </>
@@ -172,6 +172,15 @@ const Sidebar: React.FC<SidebarProps> = ({ role: initialRole }) => {
     { path: "/admin/activity-logs", icon: "fa-list-check", label: "Activity Logs" },
     { path: "/admin/settings", icon: "fa-cog", label: "Settings" },
   ];
+  const superAdminLinks = adminLinks.filter(({ path }) =>
+    ![
+      "/admin/dashboard",
+      "/admin/map",
+      "/admin/floor-plan",
+      "/admin/pois",
+      "/admin/content",
+    ].includes(path),
+  );
 
   const institutionLinks = [
     { path: "/institution/dashboard", icon: "fa-home", label: "Dashboard" },
@@ -196,7 +205,11 @@ const Sidebar: React.FC<SidebarProps> = ({ role: initialRole }) => {
   ];
   const links = role === "3d-modeler"
     ? modelerLinks
-    : role !== "institution" ? adminLinks : institutionLinks;
+    : role === "institution"
+      ? institutionLinks
+      : role === "superadmin"
+        ? superAdminLinks
+        : adminLinks;
 
   return (
     <aside className={styles.sidebar}>
@@ -210,9 +223,9 @@ const Sidebar: React.FC<SidebarProps> = ({ role: initialRole }) => {
             style={{ fontSize: "0.8rem", color: "var(--color-text-muted)" }}
           >
             {role === "superadmin"
-              ? "Super Admin"
+              ? "Super System Admin"
               : role === "admin"
-                ? "Admin"
+                ? "System Admin"
                 : role === "3d-modeler"
                   ? "Model Creator"
                   : "Curator"}

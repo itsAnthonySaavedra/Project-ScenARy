@@ -69,6 +69,13 @@ function ProtectedRoute({ role, children }) {
   return children;
 }
 
+function AdminPageUnavailableToSuperAdmin({ children }) {
+  const { currentRole } = useAuth();
+  return currentRole === "superadmin"
+    ? <Navigate to="/admin/users" replace />
+    : children;
+}
+
 function AppRoutes() {
   return (
     <Routes>
@@ -91,12 +98,12 @@ function AppRoutes() {
         }
       >
         <Route index element={<Navigate to="dashboard" replace />} />
-        <Route path="dashboard" element={<AdminDashboard />} />
-        <Route path="map" element={<MapSystem />} />
-        <Route path="floor-plan" element={<FloorPlan adminMode />} />
-        <Route path="pois" element={<POIManagement adminMode />} />
+        <Route path="dashboard" element={<AdminPageUnavailableToSuperAdmin><AdminDashboard /></AdminPageUnavailableToSuperAdmin>} />
+        <Route path="map" element={<AdminPageUnavailableToSuperAdmin><MapSystem /></AdminPageUnavailableToSuperAdmin>} />
+        <Route path="floor-plan" element={<AdminPageUnavailableToSuperAdmin><FloorPlan adminMode /></AdminPageUnavailableToSuperAdmin>} />
+        <Route path="pois" element={<AdminPageUnavailableToSuperAdmin><POIManagement adminMode /></AdminPageUnavailableToSuperAdmin>} />
         <Route path="users" element={<UserManagement />} />
-        <Route path="content" element={<AdminContentView />} />
+        <Route path="content" element={<AdminPageUnavailableToSuperAdmin><AdminContentView /></AdminPageUnavailableToSuperAdmin>} />
         <Route path="tours" element={<Navigate to="/admin/dashboard" replace />} />
         <Route path="activity-logs" element={<ActivityLogs />} />
         <Route path="settings" element={<Settings adminMode />} />

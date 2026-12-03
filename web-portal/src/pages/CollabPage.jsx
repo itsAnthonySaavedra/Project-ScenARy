@@ -231,7 +231,7 @@ export default function CollabPage() {
               </span>
               <h4 style={{ margin: "1rem 0 0.5rem", color: "#fff" }}>Verification &amp; Setup</h4>
               <p style={{ color: "var(--color-text-muted)", fontSize: "0.85rem" }}>
-                Once verified externally, an admin sets up your curator account and sends a password link.
+                Once verified externally, a System Admin sets up your curator account and sends a password link.
               </p>
             </div>
 

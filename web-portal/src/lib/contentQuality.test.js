@@ -148,6 +148,48 @@ test("landmark publication requires saved coordinates and a published POI", () =
   assert.equal(evaluateLandmarkReadiness({ ...landmark, ...coords }, { ...options, pois: [{ ...poi, status: "Unpublished" }] }).canPublish, false);
 });
 
+test("landmark publication is blocked while any additional POI is unpublished or incomplete", () => {
+  const landmark = { id: "fort", landmarkName: "Fort", description: "Landmark history", contentIds: ["info", "quiz", "fact", "vr"] };
+  const contents = [
+    { ...readyInformation, id: "info" },
+    { ...readyInformation, id: "quiz", type: "Quiz", data: { quizzes: [{ question: "Is this a fort?", correctAnswer: "True" }] } },
+    { ...readyInformation, id: "fact", type: "Fun Fact", data: { facts: ["This site had a fort."] } },
+    { ...readyInformation, id: "vr", type: "VR Model", data: { modelUrl: "https://scenary.test/fort.glb" } },
+  ];
+  const poiContent = contents.slice(0, 3).map((item) => ({
+    ...item,
+    id: `poi-${item.id}`,
+    scope: "POI",
+    status: "Published",
+  }));
+  const publishedPoi = {
+    landmarkId: "fort",
+    contentIds: poiContent.map(({ id }) => id),
+    status: "Published",
+    imageUrl: "https://scenary.test/stop.jpg",
+    markerImageUrl: "https://scenary.test/plaque.jpg",
+    markerWidthMeters: 0.3,
+  };
+  const publishedLandmark = { ...landmark, lat: 10.3, lng: 123.9 };
+  const options = { contents: [...contents, ...poiContent], pois: [publishedPoi] };
+
+  assert.equal(evaluateLandmarkReadiness(publishedLandmark, options).canPublish, true);
+  assert.equal(
+    evaluateLandmarkReadiness(publishedLandmark, {
+      ...options,
+      pois: [publishedPoi, { ...publishedPoi, status: "Unpublished" }],
+    }).canPublish,
+    false,
+  );
+  assert.equal(
+    evaluateLandmarkReadiness(publishedLandmark, {
+      ...options,
+      pois: [publishedPoi, { ...publishedPoi, contentIds: [] }],
+    }).canPublish,
+    false,
+  );
+});
+
 test("requires complete published AR content, not a model or draft", () => {
   assert.equal(hasPublishedInstitutionARContent([]), false);
   assert.equal(

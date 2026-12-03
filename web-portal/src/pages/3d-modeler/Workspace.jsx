@@ -907,7 +907,7 @@ const ModelerWorkspace = () => {
                       padding: "8px 12px",
                     }}
                   >
-                    Preview
+                    View
                   </button>
                 </article>
               ))}
@@ -966,7 +966,7 @@ const ModelerWorkspace = () => {
                       padding: "8px 12px",
                     }}
                   >
-                    Preview
+                    View
                   </button>
                   {["Published", "Archived"].includes(item.status) && (
                     <button

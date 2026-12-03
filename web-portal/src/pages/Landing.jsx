@@ -83,7 +83,7 @@ const Landing = () => {
             <Link to="/collab">Collab</Link>
             <Link to="/terms-and-conditions">Terms &amp; Conditions</Link>
             <Link to="/privacy-policy">Privacy Policy</Link>
-            <Link to="/login?type=admin">Admin</Link>
+            <Link to="/login?type=admin">System Admin</Link>
           </div>
         </div>
         <div className={styles.footerBottom}>

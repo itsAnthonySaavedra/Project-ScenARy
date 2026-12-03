@@ -87,7 +87,7 @@ const AdminContentView = () => {
   return (
     <div className={tableStyles.pageWrapper}>
       <PageHeader
-        eyebrow="Administration"
+        eyebrow="System Administration"
         title="View Content"
         description="Browse content across institutions. This view is read-only; Curators handle review and publication."
       />
@@ -157,9 +157,9 @@ const AdminContentView = () => {
                       type="button"
                       className={tableStyles.btnAction}
                       onClick={() => setPreviewItem(item)}
-                      aria-label={`Preview ${item.title || "content"}`}
+                      aria-label={`View ${item.title || "content"}`}
                     >
-                      Preview
+                      View
                     </button>
                   </td>
                 </tr>

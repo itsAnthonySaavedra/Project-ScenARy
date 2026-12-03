@@ -174,15 +174,15 @@ const Settings = ({ adminMode = false }) => {
 
   const formattedRole =
     role.toLowerCase() === "superadmin"
-      ? "Super Admin"
+      ? "Super System Admin"
       : role.toLowerCase() === "admin"
-        ? "Admin"
+        ? "System Admin"
         : "Content Creator";
 
   return (
     <div className={styles.settingsContainer}>
       <PageHeader
-        eyebrow={adminMode ? "Administration" : "Account"}
+        eyebrow={adminMode ? "System Administration" : "Account"}
         title={adminMode ? "Settings" : "Profile"}
         description={adminMode ? "Manage account preferences and platform policies." : "Review your profile and account security settings."}
       />

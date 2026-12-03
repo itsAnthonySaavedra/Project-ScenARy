@@ -139,7 +139,7 @@ const InstituteContentManagement = () => {
             if (userDocSnap.exists() && userDocSnap.data().institutionId) {
               setUserInstitutionId(userDocSnap.data().institutionId);
             } else {
-              setContentLoadError("Your account is not linked to an institution. Contact an administrator.");
+              setContentLoadError("Your account is not linked to an institution. Contact a System Admin.");
             }
           } catch (error) {
             console.error("Profile extraction error:", error);
@@ -532,7 +532,7 @@ const InstituteContentManagement = () => {
   const handleFormSubmit = async (e) => {
     e.preventDefault();
     if (!userInstitutionId) {
-      setFormError("Your account is not linked to an institution. Contact an administrator.");
+      setFormError("Your account is not linked to an institution. Contact a System Admin.");
       return;
     }
     const existingContent = contents.find((item) => item.id === editDocId);

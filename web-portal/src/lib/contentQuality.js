@@ -169,40 +169,22 @@ export function evaluateLandmarkReadiness(landmark, {
   const hasLandmarkQuiz = types.has("Quiz");
   const hasLandmarkFunFact = types.has("Fun Fact");
   const hasLandmarkVR = types.has(MODEL_CONTENT_TYPE);
-  const hasCompletePoi = Boolean(landmark) && pois.some((poi) => {
-    if (
-      poi.institutionId !== landmark.institutionId ||
-      poi.landmarkId !== landmark.id ||
-      !isPoiPublished(poi) ||
-      !(typeof poi.imageUrl === "string" && poi.imageUrl.trim()) ||
-      !(typeof poi.markerImageUrl === "string" && poi.markerImageUrl.trim()) ||
-      !Number.isFinite(Number(poi.markerWidthMeters)) ||
-      Number(poi.markerWidthMeters) <= 0
-    ) {
-      return false;
-    }
-
-    const assignedPoiContent = (Array.isArray(poi.contentIds) ? poi.contentIds : [])
-      .map((id) => contents.find((item) => item.id === id))
-      .filter((item) =>
-        item &&
-        item.institutionId === landmark.institutionId &&
-        getContentScope(item) === "POI",
-      );
-    const publishedTypes = new Set(
-      assignedPoiContent
-        .filter((item) => item.status === "Published" && isContentReady(item))
-        .map((item) => normalizeContentType(item.type)),
-    );
-    return ["Information", "Quiz", "Fun Fact"].every((type) => publishedTypes.has(type));
-  });
+  const landmarkPois = landmark
+    ? pois.filter((poi) =>
+        poi.institutionId === landmark.institutionId &&
+        poi.landmarkId === landmark.id)
+    : [];
+  const hasCompletePoi = landmarkPois.length > 0 &&
+    landmarkPois.every((poi) => isPoiReadyForFloorPlan(poi, contents));
   const missingTypes = ["Information", "Quiz", "Fun Fact", MODEL_CONTENT_TYPE].filter((type) => !types.has(type));
   const missing = [];
   if (!hasInfo) missing.push("site name, description, and map location");
   if (missingTypes.length) {
     missing.push(`whole-site content missing: ${missingTypes.map((type) => type === MODEL_CONTENT_TYPE ? "3D experience" : type).join(", ")}`);
   }
-  if (!hasCompletePoi) missing.push("at least one published point of interest with Information, Quiz, and Fun Fact");
+  if (!hasCompletePoi) {
+    missing.push("all points of interest published with complete Information, Quiz, Fun Fact, reference image, and measured width");
+  }
 
   return {
     canPublish: missing.length === 0, hasInfo, hasLandmarkInformation, hasLandmarkQuiz,

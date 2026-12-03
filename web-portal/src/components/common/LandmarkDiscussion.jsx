@@ -280,7 +280,7 @@ function LandmarkDiscussionThread({ institutionId, landmarkId, landmarkName, sus
               </div>}
               <div className={styles.actions}>
                 <label className={styles.attach}>
-                  Attach file, image, or video
+                  Attach file, image, video, or JSON
                   <input
                     type="file"
                     aria-label="Attach a file"
@@ -301,7 +301,7 @@ function LandmarkDiscussionThread({ institutionId, landmarkId, landmarkName, sus
                   {sending ? "Sending…" : "Send message"}
                 </button>
               </div>
-              <small id={attachmentHintId} className={styles.muted}>PNG, JPG, WebP, PDF, MP4, WebM, or MOV. Up to 10 MB.</small>
+              <small id={attachmentHintId} className={styles.muted}>PNG, JPG, WebP, PDF, JSON, MP4, WebM, or MOV. Up to 10 MB.</small>
               {sending && <p role="status" className={styles.muted}>
                 {file && uploadPercent !== null && uploadPercent < 100
                   ? `Uploading attachment. ${Math.floor(uploadPercent)}%.`

@@ -151,7 +151,7 @@ const POIManagement = ({ adminMode = false }) => {
         setInstitutionId(id);
         await loadData(id);
       } else {
-        setFormError("Your account is not linked to an institution. Contact an administrator.");
+        setFormError("Your account is not linked to an institution. Contact a System Admin.");
         setLoading(false);
       }
     } catch (error) {
@@ -704,13 +704,13 @@ const POIManagement = ({ adminMode = false }) => {
             {landmarkReadiness.hasLandmarkVR ? "✓ Model Creator 3D experience" : "✕ Model Creator 3D experience"}
           </span>
           <span style={{ color: landmarkReadiness.hasCompletePoi ? "#4ade80" : "#f87171" }}>
-            {landmarkReadiness.hasCompletePoi ? "✓ Published point of interest with its information" : "✕ Published point of interest with its information"}
+            {landmarkReadiness.hasCompletePoi ? "✓ All points of interest published and complete" : "✕ Unpublished or incomplete points of interest"}
           </span>
         </div>
 
         {!landmarkReadiness.canPublish && (
           <small style={{ color: "#fbbf24", fontSize: 12.5 }}>
-            Publishing this site requires its details, whole-site Information + Quiz + Fun Fact, a Model Creator 3D experience, and at least one complete point of interest. Still needed:{" "}
+            Publishing this site requires its details, whole-site Information + Quiz + Fun Fact, a Model Creator 3D experience, and every point of interest to be published and complete. Still needed:{" "}
             {landmarkReadiness.missing.join("; ")}.
           </small>
         )}
@@ -1157,10 +1157,12 @@ const POIManagement = ({ adminMode = false }) => {
                                       <td>
                                         <Link
                                           className={tableStyles.btnAction}
-                                          to={`/institution/content?poiId=${encodeURIComponent(poi.id)}&contentId=${encodeURIComponent(content.id)}`}
-                                          title={`Edit ${content.title || content.type} in Information Management`}
+                                          to={adminMode
+                                            ? "/admin/content"
+                                            : `/institution/content?poiId=${encodeURIComponent(poi.id)}&contentId=${encodeURIComponent(content.id)}`}
+                                          title={`${adminMode ? "View" : "Edit"} ${content.title || content.type}`}
                                         >
-                                          Edit
+                                          {adminMode ? "View" : "Edit"}
                                         </Link>
                                       </td>
                                     </tr>

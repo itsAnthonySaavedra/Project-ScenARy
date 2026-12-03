@@ -338,7 +338,7 @@ const InstituteAnalytics = () => {
         <p role="alert" style={{ color: "#fca5a5" }}>{siteRevenueError}</p>
       ) : (
         <p style={{ color: "#888" }}>
-          Revenue reflects admin-granted day passes recorded for your institution. One-minute tests and phone purchases are not included.
+          Revenue reflects System Admin-granted day passes recorded for your institution. One-minute tests and phone purchases are not included.
         </p>
       )}
 

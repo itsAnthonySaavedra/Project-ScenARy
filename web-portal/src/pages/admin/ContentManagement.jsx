@@ -39,6 +39,9 @@ import { createDefaultModelSpawnPoint, normalizeModelSpawnPoint, serializeModelS
 import { getFirebaseErrorMessage } from "../../lib/firebaseErrorMessage.js";
 import { editTourMetadata, isTourPackage, publishTourDraft } from "../../lib/tourPackageStore.js";
 
+const getContentStatusLabel = (status) =>
+  status === "Awaiting Admin Approval" ? "Awaiting System Admin Approval" : status;
+
 const ContentManagement = () => {
   const { currentUser, currentRole } = useAuth();
   const isAdmin = ["admin", "superadmin"].includes(currentRole || "");
@@ -211,7 +214,7 @@ const ContentManagement = () => {
   // --- ADMIN DEACTIVATE / REACTIVATE CONTENT (ADMIN ONLY) ---
   const handleToggleDeactivateContent = async (item) => {
     if (!isAdmin) {
-      setApprovalError("Only an administrator can deactivate or reactivate content.");
+      setApprovalError("Only a System Admin can deactivate or reactivate content.");
       return;
     }
     const isDeactivated = item.status === "Deactivated";
@@ -290,7 +293,7 @@ const ContentManagement = () => {
       (editedContent?.institutionApproved === true ||
         editedContent?.status === "Published");
     if (formStatus === "Deactivated" && !isAdmin) {
-      alert("Only an administrator can deactivate content.");
+      alert("Only a System Admin can deactivate content.");
       return;
     }
     if (isTourPackage(editedContent) && (institutionChanged || formScope !== "Landmark" ||
@@ -300,7 +303,7 @@ const ContentManagement = () => {
       return;
     }
     if (isModelContent && formStatus === "Published" && !institutionApproved) {
-      alert("The institution must approve this VR model before an admin can publish it.");
+      alert("The institution must approve this VR model before a System Admin can publish it.");
       return;
     }
     if (
@@ -453,7 +456,7 @@ const ContentManagement = () => {
   const handleAdminApproveModel = async (item) => {
     if (normalizeContentType(item.type) !== MODEL_CONTENT_TYPE) return;
     if (item.institutionApproved !== true) {
-      setApprovalError("The institution must approve this model before admin approval.");
+      setApprovalError("The institution must approve this model before System Admin approval.");
       return;
     }
     const institutionContents = contents.filter(
@@ -533,7 +536,7 @@ const ContentManagement = () => {
               className={`${tableStyles.tabBtn} ${filter === tabStatus ? tableStyles.active : ""}`}
               onClick={() => setFilter(tabStatus)}
             >
-              {tabStatus === "All" ? "All Content" : tabStatus}
+              {tabStatus === "All" ? "All Content" : getContentStatusLabel(tabStatus)}
             </button>
           ))}
         </div>
@@ -649,7 +652,7 @@ const ContentManagement = () => {
                         textTransform: "uppercase",
                       }}
                     >
-                      {item.status}
+                      {getContentStatusLabel(item.status)}
                     </span>
                   </td>
                   <td>
@@ -870,7 +873,7 @@ const ContentManagement = () => {
               onChange={(e) => setFormStatus(e.target.value)}
             >
               <option value="Awaiting Content" disabled={editingTourPackage && editedContent.status !== "Awaiting Content"}>Awaiting Content</option>
-              <option value="Awaiting Admin Approval" disabled={editingTourPackage && editedContent.status !== "Awaiting Admin Approval"}>Awaiting Admin Approval</option>
+              <option value="Awaiting Admin Approval" disabled={editingTourPackage && editedContent.status !== "Awaiting Admin Approval"}>Awaiting System Admin Approval</option>
               <option
                 value="Published"
                 disabled={

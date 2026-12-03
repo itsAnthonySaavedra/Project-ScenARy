@@ -7,6 +7,8 @@ const landmark = {
   institutionId: "institution-a",
   landmarkName: "Historic Hall",
   description: "A historic building.",
+  imageUrl: "https://example.test/landmark.jpg",
+  dayPassPriceCentavos: 0,
   lat: 10,
   lng: 20,
   status: "Published",
@@ -45,6 +47,24 @@ test("requires every saved onboarding milestone before unlocking", () => {
     floorPlan: { institutionId: "institution-a", landmarkId: "landmark-a" },
   });
 
+  test("keeps the first setup step locked until description, image, and day-pass price are saved", () => {
+    for (const update of [
+      { description: "" },
+      { imageUrl: "" },
+      { dayPassPriceCentavos: null },
+    ]) {
+      const result = getLandmarkOnboardingStatus({
+        landmark: { ...landmark, ...update },
+        contents,
+        pois: [poi],
+        floorPlan: { institutionId: "institution-a", landmarkId: "landmark-a" },
+      });
+
+      assert.equal(result.checks.basics, false);
+      assert.equal(result.stepIndex, 0);
+    }
+  });
+
   assert.equal(result.complete, true);
   assert.equal(result.stepIndex, result.steps.length);
 });
@@ -57,6 +77,18 @@ test("keeps onboarding locked when a required photo or VR approval is missing", 
     ),
     pois: [{ ...poi, markerImageUrl: "" }],
     floorPlan: { institutionId: "institution-a", landmarkId: "landmark-a" },
+  });
+
+  test("keeps the POI setup step locked while any additional POI is unpublished", () => {
+    const result = getLandmarkOnboardingStatus({
+      landmark,
+      contents,
+      pois: [poi, { ...poi, id: "poi-b", status: "Unpublished" }],
+      floorPlan: { institutionId: "institution-a", landmarkId: "landmark-a" },
+    });
+
+    assert.equal(result.checks.poi, false);
+    assert.equal(result.stepIndex, 2);
   });
 
   assert.equal(result.complete, false);

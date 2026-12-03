@@ -99,6 +99,13 @@ const formatUserDate = (value: unknown) => {
 const getUserStatusLabel = (status: UserType["status"]) =>
   status === "Active" ? "Active" : "Deactivated";
 
+const getUserRoleLabel = (role: UserType["role"]) =>
+  role === "admin" ? "System Admin"
+    : role === "superadmin" ? "Super System Admin"
+      : ["institution", "curator"].includes(role) ? "Curator"
+        : role === "3d-modeler" ? "Model Creator"
+          : role;
+
 const getUserInstitutionIds = (user: Pick<UserType, "institutionId" | "institutionIds"> | null | undefined): string[] => {
   if (!user) return [];
   const fromArray = Array.isArray(user.institutionIds)
@@ -208,7 +215,7 @@ const UserManagement: React.FC = () => {
   ===================== */
   const handleUserActiveToggle = async (user: UserType) => {
     if (user.role === "superadmin" && currentRole !== "superadmin") {
-      alert("Only a super admin can change a super-admin account's status.");
+      alert("Only a Super System Admin can change a Super System Admin account's status.");
       return;
     }
     const isActive = user.status === "Active";
@@ -504,7 +511,7 @@ const UserManagement: React.FC = () => {
       return;
     }
     if (user.role === "superadmin" && currentRole !== "superadmin") {
-      alert("Only a super admin can edit a super-admin account.");
+      alert("Only a Super System Admin can edit a Super System Admin account.");
       return;
     }
     const normalizedRole: UserAssignmentRole =
@@ -574,11 +581,11 @@ const UserManagement: React.FC = () => {
       return;
     }
     if (role === "superadmin" && !isSuperAdmin) {
-      setUserFormError("Only a super admin can assign or modify the superadmin role.");
+      setUserFormError("Only a Super System Admin can assign or modify the Super System Admin role.");
       return;
     }
     if (currentUser?.role === "superadmin" && !isSuperAdmin) {
-      setUserFormError("Only a super admin can edit a super-admin account.");
+      setUserFormError("Only a Super System Admin can edit a Super System Admin account.");
       return;
     }
     if (!isAdminOrSuperAdmin && currentUser && role !== currentUser.role) {
@@ -695,7 +702,7 @@ const UserManagement: React.FC = () => {
               cleanupError,
             );
             setUserFormError(
-              `The Firebase account was created, but its profile could not be saved and automatic cleanup failed. Contact an administrator with user ID ${cred.user.uid}.`,
+              `The Firebase account was created, but its profile could not be saved and automatic cleanup failed. Contact a System Admin with user ID ${cred.user.uid}.`,
             );
             return;
           }
@@ -777,8 +784,11 @@ const UserManagement: React.FC = () => {
   ===================== */
   const filteredUsers = users.filter(
     (u) =>
-      getUserDisplayName(u).toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (u.email || "").toLowerCase().includes(searchTerm.toLowerCase()),
+      (currentRole === "superadmin" || u.role !== "superadmin") &&
+      (
+        getUserDisplayName(u).toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (u.email || "").toLowerCase().includes(searchTerm.toLowerCase())
+      ),
   );
 
   const filteredInstitutions = institutions.filter((inst) =>
@@ -800,7 +810,7 @@ const UserManagement: React.FC = () => {
   return (
     <>
       <PageHeader
-        eyebrow="Administration"
+        eyebrow="System Administration"
         title="User Management"
         description="Manage user accounts, role assignments, and institution access."
       />
@@ -871,11 +881,7 @@ const UserManagement: React.FC = () => {
                     <tr key={user.id}>
                       <td style={{ fontWeight: 500, color: "#fff" }}>{getUserDisplayName(user)}</td>
                       <td>
-                        {["institution", "curator"].includes(user.role)
-                          ? "Curator"
-                          : user.role === "3d-modeler"
-                            ? "Model Creator"
-                            : user.role}
+                        {getUserRoleLabel(user.role)}
                       </td>
                       <td>
                         {["institution", "curator", "3d-modeler"].includes(user.role)
@@ -915,7 +921,11 @@ const UserManagement: React.FC = () => {
                         <button
                           className={tableStyles.btnAction}
                           title={user.role === "user" ? "App user accounts cannot be edited here" : "Edit"}
-                          disabled={user.role === "user" || (user.role === "superadmin" && currentRole !== "superadmin")}
+                          disabled={
+                            user.role === "user" ||
+                            user.role === "admin" ||
+                            user.role === "superadmin"
+                          }
                           onClick={() => handleEdit(user)}
                         >
                           <i className="fa-solid fa-pen"></i>
@@ -957,11 +967,7 @@ const UserManagement: React.FC = () => {
                   <div>
                     <small style={{ color: "#999" }}>Role</small>
                     <p>
-                      {["institution", "curator"].includes(detailsUser.role)
-                        ? "Curator"
-                        : detailsUser.role === "3d-modeler"
-                          ? "Model Creator"
-                          : detailsUser.role || "-"}
+                      {getUserRoleLabel(detailsUser.role)}
                     </p>
                   </div>
                   <div>
@@ -1039,6 +1045,11 @@ const UserManagement: React.FC = () => {
                   name="role"
                   className={commonStyles.formControl}
                   value={selectedRole}
+                  disabled={
+                    Boolean(authUser && currentUser && authUser.uid === currentUser.id) ||
+                    currentUser?.role === "admin" ||
+                    currentUser?.role === "superadmin"
+                  }
                   onChange={(event) => {
                     const nextRole = event.target.value as UserAssignmentRole;
                     setSelectedRole(nextRole);
@@ -1049,11 +1060,7 @@ const UserManagement: React.FC = () => {
                 >
                   {availableRoles.map((r) => (
                     <option key={r} value={r}>
-                      {r === "curator"
-                        ? "Curator"
-                        : r === "3d-modeler"
-                          ? "Model Creator"
-                          : r}
+                      {getUserRoleLabel(r)}
                     </option>
                   ))}
                 </select>

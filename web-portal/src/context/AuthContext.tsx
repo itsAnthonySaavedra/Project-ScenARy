@@ -103,7 +103,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       const profile = snap.data();
       if (isUserDeactivated(profile.status)) {
         await signOut(auth);
-        return { success: false, message: "This account has been deactivated. Contact an administrator." };
+        return { success: false, message: "This account has been deactivated. Contact a System Admin." };
       }
 
       const storedRole = String(profile.role || "").toLowerCase();
@@ -119,7 +119,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
           await signOut(auth);
           return {
             success: false,
-            message: "This institution is inactive or unavailable. Contact an administrator.",
+            message: "This institution is inactive or unavailable. Contact a System Admin.",
           };
         }
       }

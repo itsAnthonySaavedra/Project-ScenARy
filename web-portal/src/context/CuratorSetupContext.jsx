@@ -9,7 +9,7 @@ import { useActiveLandmark } from "./ActiveLandmarkContext";
 const CuratorSetupContext = createContext(null);
 
 export function CuratorSetupProvider({ children }) {
-  const { institutionId, landmarks, activeLandmarkId, setActiveLandmarkId } = useActiveLandmark();
+  const { institutionId, landmarks, activeLandmarkId } = useActiveLandmark();
   const [contents, setContents] = useState([]);
   const [pois, setPois] = useState([]);
   const [floorPlans, setFloorPlans] = useState([]);
@@ -105,12 +105,6 @@ export function CuratorSetupProvider({ children }) {
     incompleteProgress.find((item) => item.landmark.id === activeLandmarkId) ||
     incompleteProgress[0] ||
     null;
-
-  useEffect(() => {
-    if (lockedLandmarkProgress && lockedLandmarkProgress.landmark.id !== activeLandmarkId) {
-      setActiveLandmarkId(lockedLandmarkProgress.landmark.id);
-    }
-  }, [activeLandmarkId, lockedLandmarkProgress, setActiveLandmarkId]);
 
   const retry = useCallback(() => {
     setReloadVersion((version) => version + 1);

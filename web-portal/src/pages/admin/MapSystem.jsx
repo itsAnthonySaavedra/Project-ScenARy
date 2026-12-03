@@ -58,7 +58,7 @@ const MapSystem = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [tempCoords, setTempCoords] = useState(null);
   const [landmarkName, setLandmarkName] = useState("");
-  const [description, setDescription] = useState("");
+  const [address, setAddress] = useState("");
   const [markerImage, setMarkerImage] = useState(null);
   const [markerImagePreview, setMarkerImagePreview] = useState("");
   const [savingMarker, setSavingMarker] = useState(false);
@@ -171,7 +171,7 @@ const MapSystem = () => {
       return;
     }
     const trimmedLandmarkName = landmarkName.trim();
-    const trimmedDescription = description.trim();
+    const trimmedAddress = address.trim();
     setSavingMarker(true);
     setMarkerFormError("");
     let uploadedImage = null;
@@ -188,8 +188,7 @@ const MapSystem = () => {
         institutionId: instId,
         institutionName: instName,
         landmarkName: trimmedLandmarkName,
-        description: trimmedDescription,
-        info: { description: trimmedDescription },
+        address: trimmedAddress,
         status: "Unpublished",
         isPublished: false,
         publishedAt: null,
@@ -212,7 +211,7 @@ const MapSystem = () => {
       setIsModalOpen(false);
       setTempCoords(null);
       setLandmarkName("");
-      setDescription("");
+      setAddress("");
       setMarkerImage(null);
       setMarkerFormError("");
     } catch (err) {
@@ -287,7 +286,7 @@ const MapSystem = () => {
   return (
     <div>
       <PageHeader
-        eyebrow="Administration"
+        eyebrow="System Administration"
         title="Map System"
         description="Place and maintain landmark map pins, then inspect published experiences."
       />
@@ -307,10 +306,10 @@ const MapSystem = () => {
         >
           <div>
             <h3 style={{ color: "#d4af37", margin: 0 }}>Cebu Landmark Pins</h3>
-            <small style={{ color: "#855e2e" }}>Locked to Cebu Province · Placed pin coordinates are locked for admins</small>
+            <small style={{ color: "#855e2e" }}>Locked to Cebu Province · Placed pin coordinates are locked for System Admins</small>
           </div>
         </div>
-        <p
+        <div
           role="note"
           style={{
             margin: "0 1rem 1rem",
@@ -322,8 +321,16 @@ const MapSystem = () => {
             lineHeight: 1.5,
           }}
         >
-          Click the map to place a new landmark pin. Once placed, marker coordinates are locked for administrators—assigned institutions can adjust pin positions freely in Landmark Management. Click an existing pin to inspect experiences, rename it, or remove it.
-        </p>
+          <strong>To add another landmark:</strong>
+          <ol style={{ margin: "6px 0 0", paddingLeft: 22 }}>
+            <li>Click the landmark’s location on the map.</li>
+            <li>Enter its title and optional address.</li>
+            <li>Choose the institution that owns it. The new landmark is saved separately as unpublished.</li>
+          </ol>
+          <p style={{ margin: "8px 0 0" }}>
+            Select an existing pin to review its experiences, rename it, or remove it. System Admins cannot move saved pins—assigned curators can adjust their location in Site Details.
+          </p>
+        </div>
         {Object.entries(mapLoadErrors)
           .filter(([, error]) => error)
           .map(([source, error]) => (
@@ -356,18 +363,17 @@ const MapSystem = () => {
                 click: () => handleMarkerClick(marker.institutionId),
               }}
             >
-              <Popup>
-                <div
-                  style={{
-                    color: "#000",
-                    textAlign: "center",
-                    minWidth: "180px",
-                  }}
-                >
-                  <strong style={{ fontSize: "1.05rem" }}>
+              <Popup minWidth={340} maxWidth={460}>
+                <div style={{ color: "#000", textAlign: "left", minWidth: "300px" }}>
+                  <strong style={{ display: "block", fontSize: "1.25rem", lineHeight: 1.3, overflowWrap: "anywhere" }}>
                     {marker.landmarkName || marker.institutionName}
                   </strong>
-                  <div style={{ fontSize: "0.75rem", color: "#6b7280", marginTop: 4 }}>
+                  {marker.address && (
+                    <div style={{ fontSize: "1rem", lineHeight: 1.45, color: "#374151", marginTop: 6, overflowWrap: "anywhere" }}>
+                      {marker.address}
+                    </div>
+                  )}
+                  <div style={{ fontSize: "0.9rem", color: "#6b7280", marginTop: 6 }}>
                     Pin: {marker.lat.toFixed(5)}, {marker.lng.toFixed(5)} (locked)
                   </div>
                   <div style={{ display: "flex", gap: 4, marginTop: 8 }}>
@@ -411,14 +417,14 @@ const MapSystem = () => {
                         fontStyle: "italic",
                       }}
                     >
-                      "{marker.description}"
+                      “{marker.description}”
                     </p>
                   )}
                   {marker.imageUrl && (
                     <img
                       src={marker.imageUrl}
                       alt={marker.landmarkName || "Marker"}
-                      style={{ width: "100%", maxHeight: "140px", objectFit: "cover", borderRadius: "4px" }}
+                      style={{ width: "100%", maxHeight: "180px", objectFit: "cover", borderRadius: "4px" }}
                     />
                   )}
 
@@ -427,7 +433,7 @@ const MapSystem = () => {
                   <div style={{ textAlign: "left", marginBottom: "10px" }}>
                     <span
                       style={{
-                        fontSize: "0.8rem",
+                        fontSize: "1rem",
                         fontWeight: "bold",
                         color: "#855e2e",
                       }}
@@ -435,9 +441,9 @@ const MapSystem = () => {
                       Available Experiences:
                     </span>
                     {loadingExperiences[marker.institutionId] ? (
-                      <div style={{ fontSize: "0.8rem" }}>Loading experiences...</div>
+                      <div style={{ fontSize: "1rem" }}>Loading experiences...</div>
                     ) : experienceErrors[marker.institutionId] ? (
-                      <div role="alert" style={{ fontSize: "0.8rem", color: "#b91c1c" }}>
+                      <div role="alert" style={{ fontSize: "1rem", color: "#b91c1c" }}>
                         {experienceErrors[marker.institutionId]}
                       </div>
                     ) : activeExperiences[marker.institutionId]?.length > 0 ? (
@@ -445,15 +451,18 @@ const MapSystem = () => {
                         <div
                           key={experience.id}
                           style={{
-                            fontSize: "0.85rem",
-                            padding: "4px 0",
+                            fontSize: "1rem",
+                            lineHeight: 1.45,
+                            padding: "7px 0",
                             borderBottom: "1px dashed #eee",
                             display: "flex",
                             justifyContent: "space-between",
+                            flexWrap: "wrap",
+                            gap: 4,
                           }}
                         >
-                          <span>📍 {experience.title}</span>
-                          <span style={{ color: "#C19A4B" }}>
+                          <span style={{ minWidth: 140, overflowWrap: "anywhere" }}>📍 {experience.title}</span>
+                          <span style={{ color: "#C19A4B", overflowWrap: "anywhere" }}>
                             {experience.isReleased
                               ? `${experience.poiCount} points of interest · ${experience.contentItems.length} items`
                               : "AR / VR pair pending"}
@@ -461,7 +470,7 @@ const MapSystem = () => {
                         </div>
                       ))
                     ) : (
-                      <div style={{ fontSize: "0.8rem", color: "#888" }}>
+                      <div style={{ fontSize: "1rem", color: "#888" }}>
                         No landmarks configured yet.
                       </div>
                     )}
@@ -475,9 +484,11 @@ const MapSystem = () => {
                       backgroundColor: "#ef4444",
                       color: "white",
                       border: "none",
-                      padding: "4px 8px",
+                      padding: "8px 12px",
                       borderRadius: "4px",
                       width: "100%",
+                      fontSize: "1rem",
+                      fontWeight: 600,
                     }}
                   >
                     Delete Pin
@@ -510,8 +521,11 @@ const MapSystem = () => {
                 padding: "2rem",
                 borderRadius: "8px",
                 border: "1px solid #d4af37",
-                width: "320px",
-                textAlign: "center",
+                width: "min(92vw, 460px)",
+                maxHeight: "calc(100vh - 32px)",
+                overflowY: "auto",
+                boxSizing: "border-box",
+                textAlign: "left",
               }}
             >
               <h4 style={{ color: "#d4af37", marginTop: 0 }}>Create Landmark</h4>
@@ -527,14 +541,14 @@ const MapSystem = () => {
                   marginBottom: "1rem",
                 }}
               >
-                Select the organization and add a description for this location.
+                Clicked coordinates: <strong>{tempCoords?.lat.toFixed(5)}, {tempCoords?.lng.toFixed(5)}</strong>. Enter a title and optional address, then select the owning institution to save this as a new landmark. The curator adds the site description, picture, and day-pass details before continuing setup.
               </p>
 
               <div style={{ marginBottom: "1.2rem", textAlign: "left" }}>
                 <label
                   style={{ color: "#d4af37", fontSize: "0.8rem", display: "block", marginBottom: "4px" }}
                 >
-                  Landmark name:
+                  Landmark title:
                 </label>
                 <input
                   value={landmarkName}
@@ -555,20 +569,14 @@ const MapSystem = () => {
 
               <div style={{ marginBottom: "1.2rem", textAlign: "left" }}>
                 <label
-                  style={{
-                    color: "#d4af37",
-                    fontSize: "0.8rem",
-                    display: "block",
-                    marginBottom: "4px",
-                  }}
+                  style={{ color: "#d4af37", fontSize: "0.8rem", display: "block", marginBottom: "4px" }}
                 >
-                  Description (Optional):
+                  Address or location (Optional):
                 </label>
-                <textarea
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Type details about this marker..."
-                  rows={3}
+                <input
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder="e.g. 123 Main Street, Cebu City"
                   style={{
                     width: "100%",
                     padding: "8px",
@@ -576,7 +584,6 @@ const MapSystem = () => {
                     color: "white",
                     border: "1px solid #404040",
                     borderRadius: "4px",
-                    resize: "none",
                     boxSizing: "border-box",
                   }}
                 />
@@ -670,7 +677,7 @@ const MapSystem = () => {
                   setIsModalOpen(false);
                   setTempCoords(null);
                   setLandmarkName("");
-                  setDescription("");
+                  setAddress("");
                   setMarkerImage(null);
                   setMarkerFormError("");
                 }}

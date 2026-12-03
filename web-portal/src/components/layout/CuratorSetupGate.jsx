@@ -42,7 +42,7 @@ const CuratorSetupGate = ({ children }) => {
         <h2 style={{ marginTop: 0, color: "#f3d16f" }}>Curator workspace unavailable</h2>
         <p>{landmarkError}</p>
         <button type="button" onClick={() => window.location.reload()}>Reload workspace</button>
-        <p style={{ marginBottom: 0 }}>You can sign out or contact your administrator for help.</p>
+        <p style={{ marginBottom: 0 }}>You can sign out or contact your System Admin for help.</p>
       </GateMessage>
     );
   }
@@ -53,7 +53,7 @@ const CuratorSetupGate = ({ children }) => {
         <h2 style={{ marginTop: 0, color: "#f3d16f" }}>Setup could not be checked</h2>
         <p>{error}</p>
         <button type="button" onClick={retry}>Retry setup check</button>
-        <p style={{ marginBottom: 0 }}>You can sign out or contact your administrator for help.</p>
+        <p style={{ marginBottom: 0 }}>You can sign out or contact your System Admin for help.</p>
       </GateMessage>
     );
   }
@@ -62,8 +62,8 @@ const CuratorSetupGate = ({ children }) => {
     return (
       <GateMessage>
         <h2 style={{ marginTop: 0, color: "#f3d16f" }}>No site is assigned yet</h2>
-        <p>Ask your administrator to add a site to your institution. The setup guide will start once one is available.</p>
-        <p style={{ marginBottom: 0 }}>You can sign out or contact your administrator for help.</p>
+        <p>Ask your System Admin to add a site to your institution. The setup guide will start once one is available.</p>
+        <p style={{ marginBottom: 0 }}>You can sign out or contact your System Admin for help.</p>
       </GateMessage>
     );
   }
@@ -101,7 +101,7 @@ const CuratorSetupGate = ({ children }) => {
           {isPoiContentSupportRoute
             ? "Create and publish Information, then a Fun Fact, then a Quiz for this point of interest. The items will be attached automatically. Return to Points of Interest to add one combined location/plaque photo, enter its measured width, and publish it."
             : currentStep.key === "basics"
-              ? "Your Admin may already have added these details. Review them here; if any information is missing or incorrect, update it if you can or ask your Admin for help."
+              ? "Your System Admin sets the site title and map location; review those details here. Add a site description, upload a landmark picture, and enter the day-pass price (enter 0 if it is free), then save. Setup cannot continue until all three are saved."
               : currentStep.key === "landmarkContent"
                 ? "Create and publish Information, then a Fun Fact, then a Quiz for the whole site. Each item will be attached to this site automatically."
                 : currentStep.key === "poi"
@@ -121,7 +121,7 @@ const CuratorSetupGate = ({ children }) => {
           </Link>
         )}
         <p style={{ margin: ".75rem 0 0", color: "#a8a29e", fontSize: ".85rem" }}>
-          Logout remains available. Need help? Contact your administrator.
+          Logout remains available. Need help? Contact your System Admin.
         </p>
       </section>
       {children}

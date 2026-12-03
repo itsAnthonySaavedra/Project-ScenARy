@@ -34,17 +34,22 @@ const hasRequiredPublishedTypes = (items) => {
   return REQUIRED_AR_TYPES.every((type) => readyPublishedTypes.has(type));
 };
 
-const hasCompletePoi = (landmark, pois, contents) =>
-  pois.some((poi) =>
+const hasCompletePoi = (landmark, pois, contents) => {
+  const landmarkPois = pois.filter((poi) =>
     poi.institutionId === landmark.institutionId &&
-    poi.landmarkId === landmark.id &&
-    isPoiReadyForFloorPlan(poi, contents),
+    poi.landmarkId === landmark.id,
   );
+  return landmarkPois.length > 0 &&
+    landmarkPois.every((poi) => isPoiReadyForFloorPlan(poi, contents));
+};
 
 const hasLandmarkBasics = (landmark) =>
   Boolean(
     String(landmark?.landmarkName || landmark?.institutionName || "").trim() &&
     String(landmark?.info?.description || landmark?.description || "").trim() &&
+    String(landmark?.imageUrl || "").trim() &&
+    Number.isSafeInteger(landmark?.dayPassPriceCentavos) &&
+    landmark.dayPassPriceCentavos >= 0 &&
     Number.isFinite(landmark?.lat) &&
     Number.isFinite(landmark?.lng),
   );
@@ -95,7 +100,7 @@ export const getLandmarkOnboardingStatus = ({
   };
 
   const steps = [
-    { key: "basics", title: "Check your site details and map location", path: "/institution/landmarks" },
+    { key: "basics", title: "Complete site details", path: "/institution/landmarks" },
     { key: "landmarkContent", title: "Publish information for the whole site", path: "/institution/content" },
     { key: "poi", title: "Publish a point of interest", path: "/institution/pois" },
     { key: "floorPlan", title: "Upload a site map and place a point of interest", path: "/institution/floor-plan" },
