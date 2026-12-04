@@ -101,7 +101,7 @@ const CuratorSetupGate = ({ children }) => {
           {isPoiContentSupportRoute
             ? "Create and publish Information, then a Fun Fact, then a Quiz for this point of interest. The items will be attached automatically. Return to Points of Interest to add one combined location/plaque photo, enter its measured width, and publish it."
             : currentStep.key === "basics"
-              ? "Your System Admin sets the site title and map location; review those details here. Add a site description, upload a landmark picture, and enter the day-pass price (enter 0 if it is free), then save. Setup cannot continue until all three are saved."
+              ? "Your System Admin sets the site title, description, and map location. Add the site address, upload a landmark picture, and enter the day-pass price (enter 0 if it is free), then save. Setup cannot continue until all required details are saved."
               : currentStep.key === "landmarkContent"
                 ? "Create and publish Information, then a Fun Fact, then a Quiz for the whole site. Each item will be attached to this site automatically."
                 : currentStep.key === "poi"

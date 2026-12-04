@@ -59,11 +59,13 @@ const MapSystem = () => {
   const [tempCoords, setTempCoords] = useState(null);
   const [landmarkName, setLandmarkName] = useState("");
   const [address, setAddress] = useState("");
+  const [landmarkDescription, setLandmarkDescription] = useState("");
   const [markerImage, setMarkerImage] = useState(null);
   const [markerImagePreview, setMarkerImagePreview] = useState("");
   const [savingMarker, setSavingMarker] = useState(false);
   const [markerFormError, setMarkerFormError] = useState("");
   const [landmarkNameDrafts, setLandmarkNameDrafts] = useState({});
+  const [landmarkDescriptionDrafts, setLandmarkDescriptionDrafts] = useState({});
   const [mapLoadErrors, setMapLoadErrors] = useState({ institutions: "", landmarks: "" });
 
   const [activeExperiences, setActiveExperiences] = useState({});
@@ -165,13 +167,29 @@ const MapSystem = () => {
     }
   };
 
+  const updateLandmarkDescription = async (markerId, value) => {
+    const trimmedDescription = value.trim();
+    if (!trimmedDescription) return;
+    try {
+      await updateDoc(doc(db, "landmarks", markerId), {
+        description: trimmedDescription,
+        info: { description: trimmedDescription },
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      console.error("Error updating landmark description:", err);
+      alert(getFirebaseErrorMessage(err, "Unable to update the site description. Please try again."));
+    }
+  };
+
   const confirmAddMarker = async (instId, instName) => {
-    if (!tempCoords || !landmarkName.trim()) {
-      setMarkerFormError("Choose a map location and enter a landmark name.");
+    if (!tempCoords || !landmarkName.trim() || !landmarkDescription.trim()) {
+      setMarkerFormError("Choose a map location and enter a landmark name and site description.");
       return;
     }
     const trimmedLandmarkName = landmarkName.trim();
     const trimmedAddress = address.trim();
+    const trimmedDescription = landmarkDescription.trim();
     setSavingMarker(true);
     setMarkerFormError("");
     let uploadedImage = null;
@@ -189,6 +207,8 @@ const MapSystem = () => {
         institutionName: instName,
         landmarkName: trimmedLandmarkName,
         address: trimmedAddress,
+        description: trimmedDescription,
+        info: { description: trimmedDescription },
         status: "Unpublished",
         isPublished: false,
         publishedAt: null,
@@ -212,6 +232,7 @@ const MapSystem = () => {
       setTempCoords(null);
       setLandmarkName("");
       setAddress("");
+      setLandmarkDescription("");
       setMarkerImage(null);
       setMarkerFormError("");
     } catch (err) {
@@ -324,7 +345,7 @@ const MapSystem = () => {
           <strong>To add another landmark:</strong>
           <ol style={{ margin: "6px 0 0", paddingLeft: 22 }}>
             <li>Click the landmark’s location on the map.</li>
-            <li>Enter its title and optional address.</li>
+            <li>Enter its title and description, plus an optional address.</li>
             <li>Choose the institution that owns it. The new landmark is saved separately as unpublished.</li>
           </ol>
           <p style={{ margin: "8px 0 0" }}>
@@ -408,18 +429,49 @@ const MapSystem = () => {
                       Save
                     </button>
                   </div>
-                  {marker.description && (
-                    <p
-                      style={{
-                        margin: "8px 0",
-                        color: "#4b5563",
-                        fontSize: "0.9rem",
-                        fontStyle: "italic",
-                      }}
-                    >
-                      “{marker.description}”
-                    </p>
-                  )}
+                  <label style={{ display: "block", marginTop: 8, color: "#4b5563", fontSize: "0.85rem" }}>
+                    Site description
+                    <textarea
+                      aria-label="Site description"
+                      rows={3}
+                      value={
+                        landmarkDescriptionDrafts[marker.id] ??
+                        marker.info?.description ??
+                        marker.description ??
+                        ""
+                      }
+                      onChange={(event) =>
+                        setLandmarkDescriptionDrafts((current) => ({
+                          ...current,
+                          [marker.id]: event.target.value,
+                        }))
+                      }
+                      style={{ display: "block", width: "100%", boxSizing: "border-box", marginTop: 4 }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={
+                      !(
+                        landmarkDescriptionDrafts[marker.id] ??
+                        marker.info?.description ??
+                        marker.description ??
+                        ""
+                      ).trim()
+                    }
+                    onClick={() =>
+                      updateLandmarkDescription(
+                        marker.id,
+                        landmarkDescriptionDrafts[marker.id] ??
+                          marker.info?.description ??
+                          marker.description ??
+                          "",
+                      )
+                    }
+                    style={{ width: "100%", marginTop: 4 }}
+                  >
+                    Save site description
+                  </button>
                   {marker.imageUrl && (
                     <img
                       src={marker.imageUrl}
@@ -541,7 +593,7 @@ const MapSystem = () => {
                   marginBottom: "1rem",
                 }}
               >
-                Clicked coordinates: <strong>{tempCoords?.lat.toFixed(5)}, {tempCoords?.lng.toFixed(5)}</strong>. Enter a title and optional address, then select the owning institution to save this as a new landmark. The curator adds the site description, picture, and day-pass details before continuing setup.
+                Clicked coordinates: <strong>{tempCoords?.lat.toFixed(5)}, {tempCoords?.lng.toFixed(5)}</strong>. Enter a title and site description, then select the owning institution to save this as a new landmark. The curator can add or correct its address, upload a picture, and enter day-pass details before continuing setup.
               </p>
 
               <div style={{ marginBottom: "1.2rem", textAlign: "left" }}>
@@ -554,6 +606,30 @@ const MapSystem = () => {
                   value={landmarkName}
                   onChange={(e) => setLandmarkName(e.target.value)}
                   placeholder="e.g. Main Gallery"
+                  required
+                  style={{
+                    width: "100%",
+                    padding: "8px",
+                    backgroundColor: "#262626",
+                    color: "white",
+                    border: "1px solid #404040",
+                    borderRadius: "4px",
+                    boxSizing: "border-box",
+                  }}
+                />
+              </div>
+
+              <div style={{ marginBottom: "1.2rem", textAlign: "left" }}>
+                <label
+                  style={{ color: "#d4af37", fontSize: "0.8rem", display: "block", marginBottom: "4px" }}
+                >
+                  Site description:
+                </label>
+                <textarea
+                  value={landmarkDescription}
+                  onChange={(event) => setLandmarkDescription(event.target.value)}
+                  placeholder="Short overview for visitors"
+                  rows={3}
                   required
                   style={{
                     width: "100%",

@@ -18,6 +18,15 @@ const modelLandmarkId = (item) => item.data?.landmarkId || item.data?.customData
 const modelAlreadyAssigned = (message = "This landmark already has a VR model assigned.") => Object.assign(new Error(message), {
   code: "model-already-assigned",
 });
+const assertPoiCatalogHandoff = (landmark, signature) => {
+  if (
+    !signature ||
+    landmark.poiCatalogHandoff?.landmarkId !== landmark.id ||
+    landmark.poiCatalogHandoff.signature !== signature
+  ) {
+    throw new Error("The Curator must share the current POI catalog before a model can be uploaded.");
+  }
+};
 
 async function recoverModelDraft(error, contentRef, uploaded) {
   try {
@@ -36,6 +45,7 @@ async function recoverModelDraft(error, contentRef, uploaded) {
 
 export async function savePlainModelDraft({
   landmarkId, institutionId, file, modelUrl, title, spawn, modelerUid, onProgress, revisionOf = null,
+  poiCatalogSignature,
 }) {
   const landmarkRef = doc(db, "landmarks", landmarkId);
   const contentRef = doc(collection(db, "content"));
@@ -48,6 +58,7 @@ export async function savePlainModelDraft({
     // The SDK can retry the transaction. The same draft ID already linked
     // by this operation means its first attempt finished.
     if (linked.includes(contentRef.id)) return null;
+    assertPoiCatalogHandoff(landmark, poiCatalogSignature);
     const replaceableDraftId = landmark.vrDraftContentId;
     let replaceableDraftIds = [];
     if (replaceableDraftId) {
@@ -196,7 +207,7 @@ export async function saveTourDraft(
   expected,
   title,
   onProgress,
-  { modelerUid = null, allowedInstitutionId = null, revisionOf = null } = {},
+  { modelerUid = null, allowedInstitutionId = null, revisionOf = null, poiCatalogSignature } = {},
 ) {
   const target = await inspectTourTarget(tour.manifest, { includeDrafts: true });
   if (target.landmark.id !== expected.landmark.id || target.institutionId !== expected.institutionId) {
@@ -205,6 +216,7 @@ export async function saveTourDraft(
   if (allowedInstitutionId && target.institutionId !== allowedInstitutionId) {
     throw new Error("This 3D Modeler account can only upload tours for its assigned institution.");
   }
+  assertPoiCatalogHandoff(target.landmark, poiCatalogSignature);
 
   const contentRef = doc(collection(db, "content"));
   const landmarkRef = doc(db, "landmarks", target.landmark.id);
@@ -219,6 +231,7 @@ export async function saveTourDraft(
       const current = await readTourReferences(target.manifest, read, { includeDrafts: true });
       if (current.institutionId !== target.institutionId) throw new Error("The landmark changed institution during upload.");
       if (current.landmark.vrDraftContentId === contentRef.id) return;
+      assertPoiCatalogHandoff(current.landmark, poiCatalogSignature);
       const rejected = await assertDraftSlot(current.landmark, read, current.contentItems);
       if (revisionOf) {
         const source = record(await read(doc(db, "content", revisionOf)));

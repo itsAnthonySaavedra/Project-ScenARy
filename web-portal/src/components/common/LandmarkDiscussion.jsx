@@ -1,5 +1,15 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { collection, doc, getDoc, limit, onSnapshot, orderBy, query } from "firebase/firestore";
+import {
+  collection,
+  doc,
+  getDoc,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  updateDoc,
+} from "firebase/firestore";
 import { db } from "../../lib/firebase";
 import { writeAuditLog } from "../../lib/auditLog";
 import { useAuth } from "../../context/AuthContext";
@@ -11,6 +21,7 @@ import {
   discussionAttachmentUrl,
   sendLandmarkMessage,
 } from "../../lib/landmarkMessages";
+import { getPoiCatalogSignature, isMatchingPoiCatalog } from "../../lib/poiCatalog";
 import styles from "./LandmarkDiscussion.module.css";
 
 const formatMessageTime = (message) => {
@@ -79,7 +90,15 @@ const DiscussionTimeline = memo(function DiscussionTimeline({ thread, timelineRe
   );
 });
 
-function LandmarkDiscussionThread({ institutionId, landmarkId, landmarkName, suspended, currentRole, currentUser }) {
+function LandmarkDiscussionThread({
+  institutionId,
+  landmarkId,
+  landmarkName,
+  suspended,
+  currentRole,
+  currentUser,
+  poiCatalog,
+}) {
   const headingId = useId();
   const regionId = useId();
   const inputId = useId();
@@ -93,6 +112,7 @@ function LandmarkDiscussionThread({ institutionId, landmarkId, landmarkName, sus
   const [sending, setSending] = useState(false);
   const [uploadPercent, setUploadPercent] = useState(null);
   const [sendError, setSendError] = useState("");
+  const [sendNotice, setSendNotice] = useState("");
   const sendingRef = useRef(false);
   const senderNameRef = useRef("");
   const attemptRef = useRef(null);
@@ -180,7 +200,23 @@ function LandmarkDiscussionThread({ institutionId, landmarkId, landmarkName, sus
     followLatest.current = true;
     setSending(true);
     setSendError("");
+    setSendNotice("");
     setUploadPercent(null);
+
+    let poiCatalogSignature = "";
+    let nonMatchingCatalogNotice = "";
+    if (poiCatalog && currentRole === "institution" && file?.type === "application/json") {
+      try {
+        const candidate = JSON.parse(await file.text());
+        if (isMatchingPoiCatalog(candidate, poiCatalog)) {
+          poiCatalogSignature = getPoiCatalogSignature(poiCatalog);
+        } else {
+          nonMatchingCatalogNotice = "This JSON was sent, but it does not match the current POI catalog. Model uploads remain locked.";
+        }
+      } catch {
+        nonMatchingCatalogNotice = "This JSON was sent, but it could not be read as a POI catalog. Model uploads remain locked.";
+      }
+    }
 
     let attempt = attemptRef.current;
     if (attempt?.text !== messageText || attempt?.file !== file) {
@@ -189,6 +225,7 @@ function LandmarkDiscussionThread({ institutionId, landmarkId, landmarkName, sus
     }
 
     const role = currentRole === "institution" ? "curator" : currentRole;
+    let messageSent = false;
     try {
       if (!senderNameRef.current) {
         const fallback = currentUser.displayName || currentUser.email?.split("@")[0] || "User";
@@ -206,9 +243,28 @@ function LandmarkDiscussionThread({ institutionId, landmarkId, landmarkName, sus
         folder: `collaboration-files/${institutionId}/${landmarkId}`,
         onProgress: setUploadPercent,
       });
+      messageSent = true;
+      if (poiCatalogSignature) {
+        await updateDoc(doc(db, "landmarks", landmarkId), {
+          poiCatalogHandoff: {
+            landmarkId,
+            signature: poiCatalogSignature,
+            messageId: attempt.ref.id,
+            attachmentName: file.name,
+            sentBy: currentUser.uid,
+            sentAt: serverTimestamp(),
+          },
+          updatedAt: serverTimestamp(),
+        });
+      }
       attemptRef.current = null;
       setText("");
       setFile(null);
+      setSendNotice(
+        poiCatalogSignature
+          ? "Current POI catalog shared. Model uploads are now available for this site."
+          : nonMatchingCatalogNotice,
+      );
       void writeAuditLog({
         actorId: currentUser.uid,
         actorName: name,
@@ -220,7 +276,12 @@ function LandmarkDiscussionThread({ institutionId, landmarkId, landmarkName, sus
       });
     } catch (error) {
       console.error("Unable to send landmark discussion message:", error);
-      setSendError(getFirebaseErrorMessage(error, "Unable to send your message. Your draft is still here. Try again."));
+      setSendError(messageSent
+        ? getFirebaseErrorMessage(
+          error,
+          "Your message was sent, but the POI handoff could not be recorded. Retry sending the same file.",
+        )
+        : getFirebaseErrorMessage(error, "Unable to send your message. Your draft is still here. Try again."));
     } finally {
       sendingRef.current = false;
       setSending(false);
@@ -251,6 +312,11 @@ function LandmarkDiscussionThread({ institutionId, landmarkId, landmarkName, sus
           {open ? "Close chat" : "Open chat"}
         </button>
       </div>
+      {poiCatalog && currentRole === "institution" && (
+        <p className={styles.muted}>
+          Attach the current exported POI JSON here. Model uploads stay locked until this catalog is shared.
+        </p>
+      )}
       <div id={regionId} hidden={!visible}>
         {visible && (
           <>
@@ -273,6 +339,7 @@ function LandmarkDiscussionThread({ institutionId, landmarkId, landmarkName, sus
                 placeholder="Write a message…"
               />
               {sendError && <p role="alert" className={styles.error}>{sendError}</p>}
+              {sendNotice && <p role="status" className={styles.muted}>{sendNotice}</p>}
               {file && <div className={styles.file}>
                 <span>{file.name}</span>
                 <button type="button" className={styles.secondary} onClick={() => { setFile(null); setSendError(""); }}
@@ -315,13 +382,19 @@ function LandmarkDiscussionThread({ institutionId, landmarkId, landmarkName, sus
   );
 }
 
-export default function LandmarkDiscussion({ institutionId, landmarkId, landmarkName, suspended = false }) {
+export default function LandmarkDiscussion({
+  institutionId,
+  landmarkId,
+  landmarkName,
+  suspended = false,
+  poiCatalog = null,
+}) {
   const { currentRole, currentUser } = useAuth();
   if (!institutionId || !landmarkId || !currentUser ||
     !["institution", "3d-modeler"].includes(currentRole)) return null;
 
   return <LandmarkDiscussionThread
     key={`${currentUser.uid}/${currentRole}/${institutionId}/${landmarkId}`}
-    {...{ institutionId, landmarkId, landmarkName, suspended, currentRole, currentUser }}
+    {...{ institutionId, landmarkId, landmarkName, suspended, currentRole, currentUser, poiCatalog }}
   />;
 }

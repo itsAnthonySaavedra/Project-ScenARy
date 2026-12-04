@@ -7,6 +7,7 @@ import commonStyles from "../../components/common/Common.module.css";
 import tableStyles from "../../components/common/Tables.module.css";
 import PageHeader from "../../components/common/PageHeader";
 import PoiContentModal from "../../components/common/PoiContentModal";
+import LandmarkDiscussion from "../../components/common/LandmarkDiscussion";
 import { db } from "../../lib/firebase";
 import { getContentScope } from "../../lib/contentScope";
 import {
@@ -22,7 +23,11 @@ import {
 } from "../../lib/contentQuality";
 import { writeAuditLog } from "../../lib/auditLog";
 import { deleteStorageFile, uploadStorageFile } from "../../lib/storageUpload";
-import { createPoiCatalog, downloadPoiCatalog } from "../../lib/poiCatalog";
+import {
+  createPoiCatalog,
+  downloadPoiCatalog,
+  hasCompletePoiCatalogCoverage,
+} from "../../lib/poiCatalog";
 import { getFirebaseErrorMessage } from "../../lib/firebaseErrorMessage";
 import { useOptionalActiveLandmark } from "../../context/ActiveLandmarkContext";
 import { findOtherPoiAssignment } from "../../lib/poiContentAssignments";
@@ -1064,6 +1069,11 @@ const POIManagement = ({ adminMode = false }) => {
         <div>{visibleLandmarks.map((landmark) => {
           const landmarkPois = visiblePois.filter((poi) => poi.landmarkId === landmark.id);
           const catalog = createPoiCatalog(institutionId, landmark, landmarkPois, contents, { includeDrafts: true });
+          const canSharePoiCatalog = hasCompletePoiCatalogCoverage(
+            catalog,
+            landmarkPois,
+            landmark.id,
+          );
           const sharedQr = landmark.poiQrCode || landmarkPois[0]?.qrCode || "";
           return <div key={landmark.id} style={{ padding: 16, border: "1px solid #333", borderRadius: 10, marginBottom: 16, background: "#111827" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 12 }}>
@@ -1085,6 +1095,24 @@ const POIManagement = ({ adminMode = false }) => {
                 Link a point of interest to published Information, Fun Fact, or Quiz content to export it.
               </div>}
             </div>
+            {!adminMode && (
+              <>
+                <p role="status" style={{ color: "#d4c6a2", fontSize: 13, margin: "0 0 8px" }}>
+                  Export this site’s POI JSON, then attach that downloaded file in the discussion below. Model uploads stay locked until the current catalog is shared.
+                </p>
+                {!canSharePoiCatalog && landmarkPois.length > 0 && (
+                  <p role="status" style={{ color: "#fbbf24", fontSize: 12, margin: "0 0 8px" }}>
+                    Finish and link exportable content for every POI before sharing the catalog.
+                  </p>
+                )}
+                <LandmarkDiscussion
+                  institutionId={institutionId}
+                  landmarkId={landmark.id}
+                  landmarkName={landmark.landmarkName || landmark.institutionName}
+                  poiCatalog={canSharePoiCatalog ? catalog : null}
+                />
+              </>
+            )}
             {landmarkPois.length === 0 ? (
               <div style={{ color: "#888", paddingTop: 8 }}>No points of interest at this site yet.</div>
             ) : (

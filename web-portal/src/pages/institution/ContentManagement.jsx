@@ -879,6 +879,7 @@ const InstituteContentManagement = () => {
     setSavingModelReview(true);
     setApprovalError("");
     const curatorId = getAuth().currentUser?.uid || null;
+    const requestPublishedRevision = modelReviewDecision === "Revision Requested";
     const nextStatus = modelReviewDecision === "Rejected" ? "Rejected" : "Changes Requested";
     try {
       await runTransaction(db, async (transaction) => {
@@ -889,19 +890,30 @@ const InstituteContentManagement = () => {
           !current ||
           current.institutionId !== userInstitutionId ||
           normalizeContentType(current.type) !== MODEL_CONTENT_TYPE ||
-          current.status !== "Awaiting Curator Approval" ||
-          current.developerApproved !== true
+          current.status !== (requestPublishedRevision ? "Published" : "Awaiting Curator Approval") ||
+          (!requestPublishedRevision && current.developerApproved !== true)
         ) {
-          throw new Error("This model is no longer awaiting review. Refresh Content Management.");
+          throw new Error(
+            requestPublishedRevision
+              ? "This published model is no longer available. Refresh Content Management."
+              : "This model is no longer awaiting review. Refresh Content Management.",
+          );
         }
         transaction.update(contentRef, {
-          status: nextStatus,
-          curatorApproved: false,
-          developerApproved: false,
-          developerApprovedAt: null,
-          developerApprovedBy: null,
-          curatorReviewStatus: nextStatus,
+          ...(requestPublishedRevision ? {} : {
+            status: nextStatus,
+            curatorApproved: false,
+            developerApproved: false,
+            developerApprovedAt: null,
+            developerApprovedBy: null,
+            curatorReviewStatus: nextStatus,
+          }),
           curatorFeedback: modelReviewFeedback.trim(),
+          ...(requestPublishedRevision ? {
+            curatorReviewStatus: "Revision Requested",
+            revisionRequestedAt: serverTimestamp(),
+            revisionRequestedBy: curatorId,
+          } : {}),
           curatorReviewedBy: curatorId,
           curatorReviewedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -911,10 +923,18 @@ const InstituteContentManagement = () => {
         await writeAuditLog({
           actorId: curatorId,
           actorRole: "institution",
-          action: nextStatus === "Rejected" ? "content.curator-rejected" : "content.curator-changes-requested",
+          action: requestPublishedRevision
+            ? "content.curator-revision-requested"
+            : nextStatus === "Rejected"
+              ? "content.curator-rejected"
+              : "content.curator-changes-requested",
           entityType: "content",
           entityId: modelReviewItem.id,
-          metadata: { institutionId: userInstitutionId, feedback: modelReviewFeedback.trim() },
+          metadata: {
+            institutionId: userInstitutionId,
+            feedback: modelReviewFeedback.trim(),
+            revisionRequested: requestPublishedRevision,
+          },
           throwOnFailure: true,
         });
       } catch (auditError) {
@@ -1107,24 +1127,6 @@ const InstituteContentManagement = () => {
       {/* CONTROLS */}
       <div className={tableStyles.controls} style={{ marginBottom: "2rem" }}>
         <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", alignItems: "flex-end" }}>
-          <label style={{ display: "grid", gap: 5, color: "#ddd" }}>
-            Site
-            <select
-              className={commonStyles.formControl}
-              aria-label="Choose site for information management"
-              value={contentLandmarkId}
-              onChange={(event) => {
-                setContentLandmarkId(event.target.value);
-                setSelectedTargetId("");
-              }}
-            >
-              {institutionLandmarks.map((landmark) => (
-                <option key={landmark.id} value={landmark.id}>
-                  {landmark.landmarkName || landmark.institutionName || "Unnamed site"}
-                </option>
-              ))}
-            </select>
-          </label>
           <div role="group" aria-label="Filter content by area" style={{ display: "grid", gap: 5, color: "#ddd" }}>
             <span>Where it appears</span>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -1436,6 +1438,18 @@ const InstituteContentManagement = () => {
                       {item.type === MODEL_CONTENT_TYPE && item.status === "Awaiting Curator Approval" && (
                         <span style={{ color: "#fbbf24" }}>Awaiting Curator verification</span>
                       )}
+                      {normalizeContentType(item.type) === MODEL_CONTENT_TYPE &&
+                        item.status === "Published" && (
+                          <button
+                            type="button"
+                            className={commonStyles.btnOutline}
+                            onClick={() => openModelReview(item, "Revision Requested")}
+                          >
+                            {item.curatorReviewStatus === "Revision Requested"
+                              ? "Update revision request"
+                              : "Request model revision"}
+                          </button>
+                        )}
                     </div>
                   </td>
                 </tr>
@@ -1803,7 +1817,13 @@ const InstituteContentManagement = () => {
           setModelReviewItem(null);
           setApprovalError("");
         }}
-        title={modelReviewDecision === "Rejected" ? "Reject 3D model" : "Request model edits"}
+        title={
+          modelReviewDecision === "Rejected"
+            ? "Reject 3D model"
+            : modelReviewDecision === "Revision Requested"
+              ? "Request a published model revision"
+              : "Request model edits"
+        }
         actions={
           <>
             <button
@@ -1820,7 +1840,13 @@ const InstituteContentManagement = () => {
               onClick={submitModelReview}
               disabled={savingModelReview || !modelReviewFeedback.trim()}
             >
-              {savingModelReview ? "Saving..." : modelReviewDecision === "Rejected" ? "Reject model" : "Send edit request"}
+              {savingModelReview
+                ? "Saving..."
+                : modelReviewDecision === "Rejected"
+                  ? "Reject model"
+                  : modelReviewDecision === "Revision Requested"
+                    ? "Send revision request"
+                    : "Send edit request"}
             </button>
           </>
         }
@@ -1829,7 +1855,9 @@ const InstituteContentManagement = () => {
         <p style={{ color: "#ccc" }}>
           {modelReviewDecision === "Rejected"
             ? "Explain why this submission is rejected. The Model Creator will see your feedback."
-            : "Describe the changes needed. The Model Creator will see your feedback and can resubmit the model."}
+            : modelReviewDecision === "Revision Requested"
+              ? "The currently published model stays live. The Model Creator will see your feedback and can submit a replacement for review."
+              : "Describe the changes needed. The Model Creator will see your feedback and can resubmit the model."}
         </p>
         <label htmlFor="model-review-feedback">Review feedback</label>
         <textarea

@@ -10,6 +10,8 @@ export default function TourPackageUpload({
   onClose,
   onSaved,
   allowedInstitutionId = null,
+  allowedLandmarkId = null,
+  poiCatalogSignature = null,
   modelerUid = null,
   revisionSource = null,
 }) {
@@ -36,6 +38,12 @@ export default function TourPackageUpload({
       const destination = await inspectTourTarget(parsed.manifest, { includeDrafts: true });
       if (allowedInstitutionId && destination.institutionId !== allowedInstitutionId) {
         throw new Error("This Model Creator account can only upload tours for its assigned institution.");
+      }
+      if (allowedLandmarkId && destination.landmark.id !== allowedLandmarkId) {
+        throw new Error("Select the active landmark in the workspace before importing its tour ZIP.");
+      }
+      if (poiCatalogSignature && destination.landmark.poiCatalogHandoff?.signature !== poiCatalogSignature) {
+        throw new Error("The POI catalog changed. Ask the Curator to share the current catalog before importing this tour.");
       }
       const sourceLandmarkId = revisionSource?.data?.landmarkId || revisionSource?.targetId;
       if (revisionSource && (destination.landmark.id !== sourceLandmarkId ||
@@ -65,6 +73,7 @@ export default function TourPackageUpload({
         modelerUid,
         allowedInstitutionId,
         revisionOf: revisionSource?.id || null,
+        poiCatalogSignature,
       });
       onSaved(saved);
     } catch (failure) {

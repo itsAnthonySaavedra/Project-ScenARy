@@ -3,6 +3,71 @@ import { isContentReady } from "./contentQuality.js";
 const exhibitContentTypes = ["Information", "Fun Fact", "Quiz"];
 const text = (value) => typeof value === "string" ? value.trim() : "";
 
+const normalizePoiCatalog = (catalog) => {
+  if (
+    !catalog ||
+    catalog.version !== 1 ||
+    typeof catalog.landmarkId !== "string" ||
+    typeof catalog.landmarkName !== "string" ||
+    !Array.isArray(catalog.pois)
+  ) return null;
+
+  const pois = catalog.pois.map((poi) => {
+    if (
+      !poi ||
+      typeof poi.id !== "string" ||
+      typeof poi.name !== "string" ||
+      !Array.isArray(poi.contentTypes) ||
+      poi.contentTypes.some((type) => !exhibitContentTypes.includes(type))
+    ) return null;
+    return {
+      id: poi.id,
+      name: poi.name,
+      contentTypes: [...poi.contentTypes].sort(),
+    };
+  });
+  if (pois.some((poi) => !poi)) return null;
+
+  return {
+    version: catalog.version,
+    landmarkId: catalog.landmarkId,
+    landmarkName: catalog.landmarkName,
+    pois: pois.sort((left, right) => left.id.localeCompare(right.id)),
+  };
+};
+
+export function getPoiCatalogSignature(catalog) {
+  const normalized = normalizePoiCatalog(catalog);
+  if (!normalized) return "";
+
+  const value = JSON.stringify(normalized);
+  let first = 0x811c9dc5;
+  let second = 0x9e3779b9;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    first = Math.imul(first ^ code, 0x01000193);
+    second = Math.imul(second ^ code, 0x85ebca6b);
+  }
+  return `${(first >>> 0).toString(16).padStart(8, "0")}${(second >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+export function isMatchingPoiCatalog(candidate, expected) {
+  const expectedSignature = getPoiCatalogSignature(expected);
+  return Boolean(expectedSignature && getPoiCatalogSignature(candidate) === expectedSignature);
+}
+
+export function hasCompletePoiCatalogCoverage(catalog, pois, landmarkId) {
+  if (!catalog || catalog.landmarkId !== landmarkId) return false;
+  const expectedPoiIds = pois
+    .filter((poi) => poi.landmarkId === landmarkId)
+    .map((poi) => poi.id)
+    .sort();
+  const catalogPoiIds = catalog.pois.map((poi) => poi.id).sort();
+  return expectedPoiIds.length > 0 &&
+    expectedPoiIds.length === catalogPoiIds.length &&
+    expectedPoiIds.every((id, index) => id === catalogPoiIds[index]);
+}
+
 export function createPoiCatalog(institutionId, landmark, pois, contents, { includeDrafts = false } = {}) {
   if (!institutionId || landmark?.institutionId !== institutionId) return null;
 
@@ -19,7 +84,14 @@ export function createPoiCatalog(institutionId, landmark, pois, contents, { incl
   const entries = pois
     .filter((poi) => poi.institutionId === institutionId && poi.landmarkId === landmark.id)
     .flatMap((poi) => {
-      const linkedTypes = new Set(Array.isArray(poi.contentIds) ? poi.contentIds.map((id) => publishedTypes.get(id)) : []);
+      const linkedTypes = new Set([
+        ...(Array.isArray(poi.contentIds)
+          ? poi.contentIds.map((id) => publishedTypes.get(id))
+          : []),
+        ...contents
+          .filter((item) => item.targetId === poi.id)
+          .map((item) => publishedTypes.get(item.id)),
+      ]);
       const contentTypes = exhibitContentTypes.filter((type) => linkedTypes.has(type));
       return contentTypes.length ? [{ id: poi.id, name: text(poi.name) || "Unnamed point of interest", contentTypes }] : [];
     })

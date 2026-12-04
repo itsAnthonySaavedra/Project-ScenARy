@@ -835,7 +835,6 @@ const LandmarkManagement = () => {
           {landmarks.length > 1 && (
             <small style={{ color: "#aaa" }}>
               Active site: {selectedLandmark?.landmarkName || selectedLandmark?.institutionName || "None"}.
-              Use the site cards below to switch sites.
             </small>
           )}
 
@@ -857,6 +856,7 @@ const LandmarkManagement = () => {
               rows={3}
               value={form.description}
               onChange={(e) => updateField("description", e.target.value)}
+              readOnly={curatorCannotEditAdminFields}
               aria-label="Short overview for visitors"
             />
           </label>
@@ -869,7 +869,6 @@ const LandmarkManagement = () => {
               placeholder="e.g. 123 Main Street, Cebu City"
               value={form.address}
               onChange={(event) => updateField("address", event.target.value)}
-              readOnly={curatorCannotEditAdminFields}
             />
           </label>
           <label htmlFor="landmark-day-pass-price" style={{ color: "#fff", display: "grid", gap: 6 }}>
@@ -1244,18 +1243,15 @@ const LandmarkManagement = () => {
         <h3 style={{ color: "#f3d16f", marginTop: 0, marginBottom: 12 }}>Sites for this institution</h3>
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16 }}>
           {visibleLandmarks.map((landmark) => {
-            const isSelected = selectedLandmarkId === landmark.id;
             const isPub = landmark.status === "Published";
             return (
               <div
                 key={landmark.id}
-                onClick={() => selectLandmark(landmark)}
                 style={{
-                  cursor: "pointer",
                   padding: 16,
                   borderRadius: 12,
-                  border: isSelected ? "2px solid #d4af37" : "1px solid #39352c",
-                  background: isSelected ? "rgba(212, 175, 55, 0.1)" : "#141210",
+                  border: "1px solid #39352c",
+                  background: "#141210",
                   transition: "all 0.2s ease",
                 }}
               >
@@ -1288,15 +1284,13 @@ const LandmarkManagement = () => {
                 <div style={{ color: "#888", fontSize: 12, marginBottom: 10 }}>
                   {landmark.contentIds?.length || 0} content items linked
                 </div>
-                {isSelected && (
-                  <div onClick={(e) => e.stopPropagation()} style={{ marginTop: 12, width: "100%" }}>
-                    <LandmarkDiscussion
-                      institutionId={institutionId}
-                      landmarkId={landmark.id}
-                      landmarkName={landmark.landmarkName || landmark.institutionName}
-                    />
-                  </div>
-                )}
+                <div style={{ marginTop: 12, width: "100%" }}>
+                  <LandmarkDiscussion
+                    institutionId={institutionId}
+                    landmarkId={landmark.id}
+                    landmarkName={landmark.landmarkName || landmark.institutionName}
+                  />
+                </div>
               </div>
             );
           })}
