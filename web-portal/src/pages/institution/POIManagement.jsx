@@ -18,6 +18,7 @@ import {
   evaluateLandmarkReadiness,
   evaluatePoiReadiness,
   isContentReady,
+  isPoiReadyForFloorPlan,
   isPoiPublished,
   getNextRequiredContentType,
 } from "../../lib/contentQuality";
@@ -1068,6 +1069,9 @@ const POIManagement = ({ adminMode = false }) => {
         )}
         <div>{visibleLandmarks.map((landmark) => {
           const landmarkPois = visiblePois.filter((poi) => poi.landmarkId === landmark.id);
+          const unfinishedPoiCount = landmarkPois.filter(
+            (poi) => !isPoiReadyForFloorPlan(poi, contents),
+          ).length;
           const catalog = createPoiCatalog(institutionId, landmark, landmarkPois, contents, { includeDrafts: true });
           const canSharePoiCatalog = hasCompletePoiCatalogCoverage(
             catalog,
@@ -1112,6 +1116,11 @@ const POIManagement = ({ adminMode = false }) => {
                   poiCatalog={canSharePoiCatalog ? catalog : null}
                 />
               </>
+            )}
+            {!adminMode && unfinishedPoiCount > 0 && (
+              <p role="status" style={{ color: "#fbbf24", margin: "0 0 12px" }}>
+                {unfinishedPoiCount} point{unfinishedPoiCount === 1 ? "" : "s"} of interest still need{unfinishedPoiCount === 1 ? "s" : ""} to be completed and published before you can move on to the site map.
+              </p>
             )}
             {landmarkPois.length === 0 ? (
               <div style={{ color: "#888", paddingTop: 8 }}>No points of interest at this site yet.</div>

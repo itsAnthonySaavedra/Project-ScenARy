@@ -101,13 +101,13 @@ const CuratorSetupGate = ({ children }) => {
           {isPoiContentSupportRoute
             ? "Create and publish Information, then a Fun Fact, then a Quiz for this point of interest. The items will be attached automatically. Return to Points of Interest to add one combined location/plaque photo, enter its measured width, and publish it."
             : currentStep.key === "basics"
-              ? "Your System Admin sets the site title, description, and map location. Add the site address, upload a landmark picture, and enter the day-pass price (enter 0 if it is free), then save. Setup cannot continue until all required details are saved."
+              ? "Your System Admin sets the site title and address. Add the site description, upload a landmark picture, and enter the day-pass price (enter 0 if it is free), then save. Setup cannot continue until all required details are saved."
               : currentStep.key === "landmarkContent"
                 ? "Create and publish Information, then a Fun Fact, then a Quiz for the whole site. Each item will be attached to this site automatically."
                 : currentStep.key === "poi"
                   ? "Create and publish Information, then a Fun Fact, then a Quiz for each point of interest. Generate the site QR before creating one, then add one combined location/plaque photo and its measured width before publishing."
                   : currentStep.key === "floorPlan"
-                    ? "Upload a map or floor plan for this site, then choose a point of interest and place its marker on the map."
+                    ? "Upload a map or floor plan for this site, then place a marker for every published point of interest before continuing."
                     : currentStep.key === "vrModel"
                       ? "A Model Creator prepares the 3D experience. Accept it, request edits with feedback, or reject it. The site cannot be published until the experience is accepted."
                       : "Complete and save each required item, then publish the site from its readiness panel. Setup stays locked until this site is ready and published."}

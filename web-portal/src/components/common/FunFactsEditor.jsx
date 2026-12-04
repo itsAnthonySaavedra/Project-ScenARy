@@ -2,6 +2,10 @@ import React from "react";
 import commonStyles from "./Common.module.css";
 
 const FunFactsEditor = ({ facts, setFacts }) => {
+  const placeholders = [
+    "Example: This gallery opened in 1924 as the city's first public library.",
+    "Example: The stone floor was brought here from a nearby quarry.",
+  ];
   const updateFact = (index, value) =>
     setFacts((current) => current.map((fact, currentIndex) =>
       currentIndex === index ? value : fact,
@@ -27,6 +31,7 @@ const FunFactsEditor = ({ facts, setFacts }) => {
             className={commonStyles.formControl}
             rows={3}
             value={fact}
+            placeholder={placeholders[index % placeholders.length]}
             onChange={(event) => updateFact(index, event.target.value)}
             required
           />

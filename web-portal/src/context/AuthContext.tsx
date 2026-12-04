@@ -17,7 +17,8 @@ import {
   EmailAuthProvider,
   User,
 } from "firebase/auth";
-import { auth, db } from "../lib/firebase";
+import { getFunctions, httpsCallable } from "firebase/functions";
+import app, { auth, db } from "../lib/firebase";
 import { doc, getDoc, onSnapshot, updateDoc } from "firebase/firestore";
 import { useNavigate } from "react-router-dom";
 import { writeAuditLog } from "../lib/auditLog";
@@ -48,10 +49,50 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+const SESSION_ID_KEY = "scenarySessionId";
+const SESSION_HEARTBEAT_MS = 5 * 60 * 1000;
+const sessionFunctions = getFunctions(app, "us-central1");
+const acquireUserSession = httpsCallable<
+  { sessionId: string },
+  { expiresAt: number }
+>(sessionFunctions, "acquireUserSession");
+const refreshUserSession = httpsCallable<
+  { sessionId: string },
+  { expiresAt: number }
+>(sessionFunctions, "refreshUserSession");
+const releaseUserSession = httpsCallable<
+  { sessionId: string },
+  { released: boolean }
+>(sessionFunctions, "releaseUserSession");
+
+const createSessionId = () => {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  return Array.from(crypto.getRandomValues(new Uint8Array(24)), (value) =>
+    value.toString(16).padStart(2, "0"),
+  ).join("");
+};
 
 const isUserDeactivated = (status: unknown) => {
   const normalizedStatus = String(status || "Active").toLowerCase();
   return ["deactivated", "inactive", "banned"].includes(normalizedStatus);
+};
+
+const clearStoredSession = () => {
+  sessionStorage.removeItem("scenaryExpectedRole");
+  sessionStorage.removeItem("scenaryUserId");
+  sessionStorage.removeItem(SESSION_ID_KEY);
+};
+
+const releaseStoredSession = async () => {
+  const sessionId = sessionStorage.getItem(SESSION_ID_KEY);
+  const sessionUserId = sessionStorage.getItem("scenaryUserId");
+  clearStoredSession();
+  if (!sessionId || auth.currentUser?.uid !== sessionUserId) return;
+  try {
+    await releaseUserSession({ sessionId });
+  } catch (error) {
+    console.error("Unable to release the invalidated session:", error);
+  }
 };
 
 export function useAuth(): AuthContextType {
@@ -83,6 +124,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     warning?: string;
   }> => {
     let authenticatedUser: User | null = null;
+    let acquiredSessionId: string | null = null;
     try {
       await setPersistence(auth, browserSessionPersistence);
       const cred = await signInWithEmailAndPassword(auth, email, password);
@@ -146,9 +188,33 @@ export function AuthProvider({ children }: AuthProviderProps) {
         };
       }
 
+      const priorSessionUserId = sessionStorage.getItem("scenaryUserId");
+      const priorSessionId = sessionStorage.getItem(SESSION_ID_KEY);
+      const sessionId =
+        priorSessionUserId === cred.user.uid && priorSessionId
+          ? priorSessionId
+          : createSessionId();
+      try {
+        await acquireUserSession({ sessionId });
+        acquiredSessionId = sessionId;
+      } catch (sessionError: any) {
+        clearStoredSession();
+        await signOut(auth);
+        return {
+          success: false,
+          message: sessionError?.code === "functions/failed-precondition"
+            ? sessionError.message
+            : getFirebaseErrorMessage(
+              sessionError,
+              "Unable to verify the account's active session. Please try again.",
+            ),
+        };
+      }
+
       // Store the expected role in sessionStorage for this tab
       sessionStorage.setItem("scenaryExpectedRole", expectedRole);
       sessionStorage.setItem("scenaryUserId", cred.user.uid);
+      sessionStorage.setItem(SESSION_ID_KEY, sessionId);
 
       const passwordChangeRequired = profile.mustChangePassword === true;
       let warning: string | undefined;
@@ -179,8 +245,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
       };
     } catch (error: any) {
       console.error("Login error:", error);
-      sessionStorage.removeItem("scenaryExpectedRole");
-      sessionStorage.removeItem("scenaryUserId");
+      if (authenticatedUser && acquiredSessionId) {
+        try {
+          await releaseUserSession({ sessionId: acquiredSessionId });
+        } catch (releaseError) {
+          console.error("Unable to release the incomplete login session:", releaseError);
+        }
+      }
+      clearStoredSession();
       setCurrentUser(null);
       setCurrentRole(null);
       setMustChangePassword(false);
@@ -247,7 +319,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const logout = async (options?: { notice?: string }): Promise<void> => {
     const userId = currentUser?.uid;
     const role = currentRole;
+    const sessionId = sessionStorage.getItem(SESSION_ID_KEY);
     let auditFailed = false;
+    let sessionReleaseFailed = false;
     try {
       await writeAuditLog({
         actorId: userId,
@@ -263,10 +337,26 @@ export function AuthProvider({ children }: AuthProviderProps) {
       auditFailed = true;
     }
 
+    if (sessionId) {
+      try {
+        await releaseUserSession({ sessionId });
+      } catch (error) {
+        console.error("Unable to release the signed-in session:", error);
+        sessionReleaseFailed = true;
+      }
+    }
+
     try {
       await signOut(auth);
     } catch (error) {
       console.error("Unable to sign out:", error);
+      if (sessionId && !sessionReleaseFailed) {
+        try {
+          await acquireUserSession({ sessionId });
+        } catch (restoreError) {
+          console.error("Unable to restore the active session lock after sign-out failed:", restoreError);
+        }
+      }
       window.alert(getFirebaseErrorMessage(error, "Unable to sign out. Please try again."));
       if (auditFailed) {
         window.alert("The logout activity record could not be saved.");
@@ -276,6 +366,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
     sessionStorage.removeItem("scenaryExpectedRole");
     sessionStorage.removeItem("scenaryUserId");
+    sessionStorage.removeItem(SESSION_ID_KEY);
     setCurrentUser(null);
     setCurrentRole(null);
     setMustChangePassword(false);
@@ -290,6 +381,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
     if (auditFailed) {
       window.alert("You are signed out, but the activity record could not be saved.");
+    }
+    if (sessionReleaseFailed) {
+      window.alert("You are signed out, but the session lock could not be released. It will expire automatically within 30 minutes.");
     }
   };
 
@@ -318,6 +412,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       if (!user) {
         sessionStorage.removeItem("scenaryExpectedRole");
         sessionStorage.removeItem("scenaryUserId");
+        sessionStorage.removeItem(SESSION_ID_KEY);
         setCurrentUser(null);
         setCurrentRole(null);
         setMustChangePassword(false);
@@ -333,8 +428,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
           !profile.exists() ||
           isUserDeactivated(userProfile?.status)
         ) {
-          sessionStorage.removeItem("scenaryExpectedRole");
-          sessionStorage.removeItem("scenaryUserId");
+          await releaseStoredSession();
           await signOut(auth);
           setCurrentUser(null);
           setCurrentRole(null);
@@ -349,8 +443,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
             ? await getDoc(doc(db, "institutions", institutionId))
             : null;
           if (!institutionSnapshot?.exists() || institutionSnapshot.data().isActive === false) {
-            sessionStorage.removeItem("scenaryExpectedRole");
-            sessionStorage.removeItem("scenaryUserId");
+            await releaseStoredSession();
             await signOut(auth);
             setCurrentUser(null);
             setCurrentRole(null);
@@ -372,8 +465,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
             ? role === "admin" || role === "superadmin"
             : role === expectedRole || (expectedRole === "institution" && role === "institution");
         if (!role || !roleMatchesPortal) {
-          sessionStorage.removeItem("scenaryExpectedRole");
-          sessionStorage.removeItem("scenaryUserId");
+          await releaseStoredSession();
           await signOut(auth);
           setCurrentUser(null);
           setCurrentRole(null);
@@ -381,6 +473,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
           setLoading(false);
           return;
         }
+        const sessionId =
+          sessionStorage.getItem(SESSION_ID_KEY) || createSessionId();
+        await acquireUserSession({ sessionId });
+        sessionStorage.setItem(SESSION_ID_KEY, sessionId);
         setCurrentUser(user);
         setCurrentRole(role);
         setMustChangePassword(userProfile.mustChangePassword === true);
@@ -395,6 +491,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       );
       sessionStorage.removeItem("scenaryExpectedRole");
       sessionStorage.removeItem("scenaryUserId");
+      sessionStorage.removeItem(SESSION_ID_KEY);
       setCurrentUser(null);
       setCurrentRole(null);
       setMustChangePassword(false);
@@ -405,8 +502,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       restoreSession(user).catch(async (error) => {
         console.error("Unable to restore the saved sign-in:", error);
         const expectedRole = sessionStorage.getItem("scenaryExpectedRole");
-        sessionStorage.removeItem("scenaryExpectedRole");
-        sessionStorage.removeItem("scenaryUserId");
+        await releaseStoredSession();
         try {
           if (auth.currentUser) await signOut(auth);
         } catch (signOutError) {
@@ -436,17 +532,64 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   useEffect(() => {
     if (!currentUser) return undefined;
+    const sessionId = sessionStorage.getItem(SESSION_ID_KEY);
+    if (!sessionId) return undefined;
+
+    let disposed = false;
+    let heartbeatInFlight = false;
+    const refresh = async () => {
+      if (disposed || heartbeatInFlight) return;
+      heartbeatInFlight = true;
+      try {
+        await refreshUserSession({ sessionId });
+      } catch (error: any) {
+        console.error("Unable to refresh the active session:", error);
+        if (error?.code === "functions/failed-precondition" && !disposed) {
+          sessionStorage.removeItem("scenaryExpectedRole");
+          sessionStorage.removeItem("scenaryUserId");
+          sessionStorage.removeItem(SESSION_ID_KEY);
+          signOut(auth).catch((signOutError) =>
+            console.error("Unable to end a superseded session:", signOutError),
+          );
+          setCurrentUser(null);
+          setCurrentRole(null);
+          setMustChangePassword(false);
+          navigate("/login", {
+            replace: true,
+            state: { notice: "This account was signed in elsewhere. Please sign in again." },
+          });
+        }
+      } finally {
+        heartbeatInFlight = false;
+      }
+    };
+
+    const heartbeat = window.setInterval(() => { void refresh(); }, SESSION_HEARTBEAT_MS);
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      disposed = true;
+      window.clearInterval(heartbeat);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
+  }, [currentUser, navigate]);
+
+  useEffect(() => {
+    if (!currentUser) return undefined;
 
     return onSnapshot(
       doc(db, "users", currentUser.uid),
-      (profile) => {
+      async (profile) => {
         if (profile.exists() && !isUserDeactivated(profile.data().status)) return;
 
-        sessionStorage.removeItem("scenaryExpectedRole");
-        sessionStorage.removeItem("scenaryUserId");
-        signOut(auth).catch((error) =>
-          console.error("Unable to sign out deactivated user:", error),
-        );
+        await releaseStoredSession();
+        try {
+          await signOut(auth);
+        } catch (error) {
+          console.error("Unable to sign out deactivated user:", error);
+        }
         setCurrentUser(null);
         setCurrentRole(null);
         setMustChangePassword(false);
@@ -477,11 +620,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
         unsubscribeInstitution = onSnapshot(
           doc(db, "institutions", institutionId),
-          (institution) => {
+          async (institution) => {
             if (institution.exists() && institution.data().isActive !== false) return;
-            sessionStorage.removeItem("scenaryExpectedRole");
-            sessionStorage.removeItem("scenaryUserId");
-            signOut(auth).catch((error) => console.error("Unable to sign out deactivated institution:", error));
+            await releaseStoredSession();
+            try {
+              await signOut(auth);
+            } catch (error) {
+              console.error("Unable to sign out deactivated institution:", error);
+            }
             setCurrentUser(null);
             setCurrentRole(null);
             setMustChangePassword(false);

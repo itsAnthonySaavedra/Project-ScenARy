@@ -76,6 +76,24 @@ export const isContentReady = (item) =>
 export const isReadyARContent = (item) =>
   ["Information", "Fun Fact", "Quiz"].includes(normalizeContentType(item?.type)) && isContentReady(item);
 
+export const getTargetContentTypeItem = (
+  target,
+  type,
+  contents = [],
+  excludeId = null,
+) => {
+  const contentIds = new Set(Array.isArray(target?.contentIds) ? target.contentIds : []);
+  return contents.find((item) =>
+    item.id !== excludeId &&
+    (contentIds.has(item.id) ||
+      (target?.id &&
+        (item.targetId === target.id || item.data?.landmarkId === target.id))) &&
+    (!target?.institutionId || item.institutionId === target.institutionId) &&
+    (!target?.scope || getContentScope(item) === target.scope) &&
+    normalizeContentType(item.type) === normalizeContentType(type),
+  ) || null;
+};
+
 export const evaluatePoiReadiness = (contentIds = [], contents = [], isAvailable = () => true) => {
   const assignedItems = (Array.isArray(contentIds) ? contentIds : [])
     .map((id) => contents.find((item) => item.id === id))
@@ -103,14 +121,8 @@ export const evaluatePoiReadiness = (contentIds = [], contents = [], isAvailable
 };
 
 export const getNextRequiredContentType = (target, contents = []) => {
-  const contentIds = new Set(Array.isArray(target?.contentIds) ? target.contentIds : []);
   for (const type of ["Information", "Fun Fact", "Quiz"]) {
-    const item = contents.find((content) =>
-      (contentIds.has(content.id) || (target?.id && content.targetId === target.id)) &&
-      (!target?.institutionId || content.institutionId === target.institutionId) &&
-      (!target?.scope || getContentScope(content) === target.scope) &&
-      normalizeContentType(content.type) === type,
-    );
+    const item = getTargetContentTypeItem(target, type, contents);
     if (!item || item.status !== "Published" || !isContentReady(item)) return type;
   }
   return "";

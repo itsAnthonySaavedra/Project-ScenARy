@@ -140,6 +140,27 @@ test("requires a pin associated with the selected landmark floor plan", () => {
   assert.equal(result.stepIndex, 3);
 });
 
+test("requires every published POI to have a pin before onboarding can proceed", () => {
+  const result = getLandmarkOnboardingStatus({
+    landmark,
+    contents,
+    pois: [
+      poi,
+      {
+        ...poi,
+        id: "poi-b",
+        floorPlanLandmarkId: null,
+        floorPlanPosition: null,
+      },
+    ],
+    floorPlan: { institutionId: "institution-a", landmarkId: "landmark-a" },
+  });
+
+  assert.equal(result.checks.poi, true);
+  assert.equal(result.checks.floorPlan, false);
+  assert.equal(result.stepIndex, 3);
+});
+
 test("does not accept an empty or out-of-range floor-plan position as a pin", () => {
   const result = getLandmarkOnboardingStatus({
     landmark,

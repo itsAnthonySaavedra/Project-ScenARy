@@ -20,7 +20,6 @@ import {
 } from "firebase/firestore";
 import { db } from "../../lib/firebase";
 import PageHeader from "../../components/common/PageHeader";
-import { deleteStorageFile, uploadStorageFile } from "../../lib/storageUpload";
 import { buildGeneratedExperiences } from "../../lib/generatedExperiences";
 import { syncGeneratedInstitutionTour } from "../../lib/generatedTours";
 import { isInstitutionActive } from "../../lib/institutionStatus";
@@ -59,13 +58,9 @@ const MapSystem = () => {
   const [tempCoords, setTempCoords] = useState(null);
   const [landmarkName, setLandmarkName] = useState("");
   const [address, setAddress] = useState("");
-  const [landmarkDescription, setLandmarkDescription] = useState("");
-  const [markerImage, setMarkerImage] = useState(null);
-  const [markerImagePreview, setMarkerImagePreview] = useState("");
   const [savingMarker, setSavingMarker] = useState(false);
   const [markerFormError, setMarkerFormError] = useState("");
   const [landmarkNameDrafts, setLandmarkNameDrafts] = useState({});
-  const [landmarkDescriptionDrafts, setLandmarkDescriptionDrafts] = useState({});
   const [mapLoadErrors, setMapLoadErrors] = useState({ institutions: "", landmarks: "" });
 
   const [activeExperiences, setActiveExperiences] = useState({});
@@ -77,17 +72,6 @@ const MapSystem = () => {
   const activeMarkers = markers.filter(
     (marker) => activeInstitutionIds.has(marker.institutionId) && hasValidCoords(marker),
   );
-
-  useEffect(() => {
-    if (!markerImage) {
-      setMarkerImagePreview("");
-      return;
-    }
-
-    const previewUrl = URL.createObjectURL(markerImage);
-    setMarkerImagePreview(previewUrl);
-    return () => URL.revokeObjectURL(previewUrl);
-  }, [markerImage]);
 
   useEffect(() => {
     const unsubInst = onSnapshot(
@@ -167,37 +151,16 @@ const MapSystem = () => {
     }
   };
 
-  const updateLandmarkDescription = async (markerId, value) => {
-    const trimmedDescription = value.trim();
-    if (!trimmedDescription) return;
-    try {
-      await updateDoc(doc(db, "landmarks", markerId), {
-        description: trimmedDescription,
-        info: { description: trimmedDescription },
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      console.error("Error updating landmark description:", err);
-      alert(getFirebaseErrorMessage(err, "Unable to update the site description. Please try again."));
-    }
-  };
-
   const confirmAddMarker = async (instId, instName) => {
-    if (!tempCoords || !landmarkName.trim() || !landmarkDescription.trim()) {
-      setMarkerFormError("Choose a map location and enter a landmark name and site description.");
+    if (!tempCoords || !landmarkName.trim() || !address.trim()) {
+      setMarkerFormError("Choose a map location and enter a landmark title and address.");
       return;
     }
     const trimmedLandmarkName = landmarkName.trim();
     const trimmedAddress = address.trim();
-    const trimmedDescription = landmarkDescription.trim();
     setSavingMarker(true);
     setMarkerFormError("");
-    let uploadedImage = null;
-    let landmarkSaved = false;
     try {
-      uploadedImage = markerImage
-        ? await uploadStorageFile(markerImage, `markers/${instId}`)
-        : null;
       await addDoc(collection(db, "landmarks"), {
         lat: parseFloat(tempCoords.lat),
         lng: parseFloat(tempCoords.lng),
@@ -207,21 +170,10 @@ const MapSystem = () => {
         institutionName: instName,
         landmarkName: trimmedLandmarkName,
         address: trimmedAddress,
-        description: trimmedDescription,
-        info: { description: trimmedDescription },
         status: "Unpublished",
         isPublished: false,
         publishedAt: null,
-        ...(uploadedImage
-          ? {
-              imageUrl: uploadedImage.url,
-              imageStoragePath: uploadedImage.storagePath,
-              imageFileName: uploadedImage.fileName,
-              imageFileType: uploadedImage.fileType,
-            }
-          : {}),
       });
-      landmarkSaved = true;
       try {
         await syncGeneratedInstitutionTour(instId);
       } catch (tourError) {
@@ -232,18 +184,9 @@ const MapSystem = () => {
       setTempCoords(null);
       setLandmarkName("");
       setAddress("");
-      setLandmarkDescription("");
-      setMarkerImage(null);
       setMarkerFormError("");
     } catch (err) {
       console.error("Error saving marker:", err);
-      if (uploadedImage && !landmarkSaved) {
-        try {
-          await deleteStorageFile(uploadedImage.storagePath);
-        } catch (cleanupError) {
-          console.error("Unable to clean up the uploaded landmark image after save failed:", cleanupError);
-        }
-      }
       setMarkerFormError(
         getFirebaseErrorMessage(err, "Unable to save the landmark. Check your connection and permissions."),
       );
@@ -345,7 +288,7 @@ const MapSystem = () => {
           <strong>To add another landmark:</strong>
           <ol style={{ margin: "6px 0 0", paddingLeft: 22 }}>
             <li>Click the landmark’s location on the map.</li>
-            <li>Enter its title and description, plus an optional address.</li>
+            <li>Enter its title and address. The assigned curator will add the description and image in Site Details.</li>
             <li>Choose the institution that owns it. The new landmark is saved separately as unpublished.</li>
           </ol>
           <p style={{ margin: "8px 0 0" }}>
@@ -429,49 +372,11 @@ const MapSystem = () => {
                       Save
                     </button>
                   </div>
-                  <label style={{ display: "block", marginTop: 8, color: "#4b5563", fontSize: "0.85rem" }}>
-                    Site description
-                    <textarea
-                      aria-label="Site description"
-                      rows={3}
-                      value={
-                        landmarkDescriptionDrafts[marker.id] ??
-                        marker.info?.description ??
-                        marker.description ??
-                        ""
-                      }
-                      onChange={(event) =>
-                        setLandmarkDescriptionDrafts((current) => ({
-                          ...current,
-                          [marker.id]: event.target.value,
-                        }))
-                      }
-                      style={{ display: "block", width: "100%", boxSizing: "border-box", marginTop: 4 }}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    disabled={
-                      !(
-                        landmarkDescriptionDrafts[marker.id] ??
-                        marker.info?.description ??
-                        marker.description ??
-                        ""
-                      ).trim()
-                    }
-                    onClick={() =>
-                      updateLandmarkDescription(
-                        marker.id,
-                        landmarkDescriptionDrafts[marker.id] ??
-                          marker.info?.description ??
-                          marker.description ??
-                          "",
-                      )
-                    }
-                    style={{ width: "100%", marginTop: 4 }}
-                  >
-                    Save site description
-                  </button>
+                  {(marker.info?.description || marker.description) && (
+                    <p style={{ margin: "8px 0", color: "#4b5563", fontSize: "0.9rem" }}>
+                      {marker.info?.description || marker.description}
+                    </p>
+                  )}
                   {marker.imageUrl && (
                     <img
                       src={marker.imageUrl}
@@ -593,7 +498,7 @@ const MapSystem = () => {
                   marginBottom: "1rem",
                 }}
               >
-                Clicked coordinates: <strong>{tempCoords?.lat.toFixed(5)}, {tempCoords?.lng.toFixed(5)}</strong>. Enter a title and site description, then select the owning institution to save this as a new landmark. The curator can add or correct its address, upload a picture, and enter day-pass details before continuing setup.
+                Clicked coordinates: <strong>{tempCoords?.lat.toFixed(5)}, {tempCoords?.lng.toFixed(5)}</strong>. Enter the landmark title and address, then select the owning institution to save it. The curator adds the site description, picture, and day-pass details in Site Details.
               </p>
 
               <div style={{ marginBottom: "1.2rem", textAlign: "left" }}>
@@ -623,13 +528,12 @@ const MapSystem = () => {
                 <label
                   style={{ color: "#d4af37", fontSize: "0.8rem", display: "block", marginBottom: "4px" }}
                 >
-                  Site description:
+                  Address or location:
                 </label>
-                <textarea
-                  value={landmarkDescription}
-                  onChange={(event) => setLandmarkDescription(event.target.value)}
-                  placeholder="Short overview for visitors"
-                  rows={3}
+                <input
+                  value={address}
+                  onChange={(event) => setAddress(event.target.value)}
+                  placeholder="e.g. 123 Main Street, Cebu City"
                   required
                   style={{
                     width: "100%",
@@ -641,80 +545,6 @@ const MapSystem = () => {
                     boxSizing: "border-box",
                   }}
                 />
-              </div>
-
-              <div style={{ marginBottom: "1.2rem", textAlign: "left" }}>
-                <label
-                  style={{ color: "#d4af37", fontSize: "0.8rem", display: "block", marginBottom: "4px" }}
-                >
-                  Address or location (Optional):
-                </label>
-                <input
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder="e.g. 123 Main Street, Cebu City"
-                  style={{
-                    width: "100%",
-                    padding: "8px",
-                    backgroundColor: "#262626",
-                    color: "white",
-                    border: "1px solid #404040",
-                    borderRadius: "4px",
-                    boxSizing: "border-box",
-                  }}
-                />
-              </div>
-
-              <div style={{ marginBottom: "1.2rem", textAlign: "left" }}>
-                <label
-                  style={{ color: "#d4af37", fontSize: "0.8rem", display: "block", marginBottom: "4px" }}
-                >
-                  Marker picture (optional):
-                </label>
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  onChange={(e) => {
-                    const selected = e.target.files?.[0] || null;
-                    if (
-                      selected &&
-                      !["image/png", "image/jpeg", "image/webp"].includes(selected.type)
-                    ) {
-                      setMarkerFormError("Choose a PNG, JPG, or WEBP landmark picture.");
-                      e.target.value = "";
-                      return;
-                    }
-                    if (selected && selected.size > 10 * 1024 * 1024) {
-                      setMarkerFormError("Landmark pictures must be 10 MB or smaller.");
-                      e.target.value = "";
-                      return;
-                    }
-                    setMarkerImage(selected);
-                    setMarkerFormError("");
-                  }}
-                  style={{ color: "#ccc", width: "100%" }}
-                />
-                <small style={{ color: "#888" }}>PNG, JPG, or WEBP, maximum 10 MB.</small>
-                {markerImage && (
-                  <div>
-                    <small style={{ color: "#4ade80", display: "block", marginTop: 6 }}>
-                      Selected: {markerImage.name}
-                    </small>
-                    <img
-                      src={markerImagePreview}
-                      alt="Marker picture preview"
-                      style={{
-                        display: "block",
-                        width: "100%",
-                        maxHeight: 180,
-                        objectFit: "contain",
-                        marginTop: 8,
-                        borderRadius: 4,
-                        background: "#111",
-                      }}
-                    />
-                  </div>
-                )}
               </div>
 
               <div
@@ -731,7 +561,7 @@ const MapSystem = () => {
                   <button
                     type="button"
                     key={inst.id}
-                    disabled={savingMarker || !landmarkName.trim()}
+                    disabled={savingMarker || !landmarkName.trim() || !address.trim()}
                     onClick={() => confirmAddMarker(inst.id, inst.name)}
                     style={{
                       padding: "12px",
@@ -754,7 +584,6 @@ const MapSystem = () => {
                   setTempCoords(null);
                   setLandmarkName("");
                   setAddress("");
-                  setMarkerImage(null);
                   setMarkerFormError("");
                 }}
                 style={{
