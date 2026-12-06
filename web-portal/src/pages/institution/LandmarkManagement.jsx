@@ -252,17 +252,6 @@ const LandmarkManagement = () => {
   };
 
   const savedReadiness = evaluateLandmarkReadiness(targetLandmark, { contents: allContent, pois });
-  const readiness = evaluateLandmarkReadiness(targetLandmark, {
-    contents: allContent,
-    pois,
-    overrideLandmarkContentIds:
-      targetLandmark && selectedLandmarkId === targetLandmark.id ? selectedContentIds : null,
-    overrideName: targetLandmark && selectedLandmarkId === targetLandmark.id ? form.name : null,
-    overrideDescription:
-      targetLandmark && selectedLandmarkId === targetLandmark.id ? form.description : null,
-    overrideCoords: targetLandmark && selectedLandmarkId === targetLandmark.id ? draftCoords : null,
-  });
-
   const applyLandmarkPublishStatus = async (nextStatus) => {
     if (!institutionId || !selectedLandmark) {
       setPageError("Select a landmark first.");
@@ -856,7 +845,6 @@ const LandmarkManagement = () => {
               rows={3}
               value={form.description}
               onChange={(e) => updateField("description", e.target.value)}
-              readOnly={curatorCannotEditAdminFields}
               aria-label="Short overview for visitors"
             />
           </label>

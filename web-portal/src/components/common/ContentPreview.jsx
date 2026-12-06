@@ -117,18 +117,26 @@ const ContentPreview = ({ content, poiNames = {}, showRawData = false }) => {
 
       {content.type === "Quiz" && (
         <div style={previewPanelStyle}>
-          <p>
-            Question order: {data.shuffleQuestions ? "shuffled" : "fixed"}; multiple-choice answers: {data.shuffleAnswers ? "shuffled" : "fixed"}.
+          <p style={{ marginTop: 0, color: "#aaa" }}>
+            Question order: <strong>{data.shuffleQuestions ? "Shuffled" : "Fixed"}</strong>
+            {" · "}
+            Multiple-choice answer order: <strong>{data.shuffleAnswers ? "Shuffled" : "Fixed"}</strong>
           </p>
           {data.quizzes?.length ? (
             <ol>
               {data.quizzes.map((quiz, index) => (
-                <li key={quiz.id || index} style={{ marginBottom: "0.75rem" }}>
-                  {quiz.question || "Unfinished question"}{" "}
-                  {quiz.questionType === "multiple-choice" && quiz.options?.length
-                    ? `[${quiz.options.join(" / ")}] `
-                    : ""}
-                  (Correct: {quiz.correctAnswer || "No answer"})
+                <li key={quiz.id || index} style={{ marginBottom: "1rem", overflowWrap: "anywhere" }}>
+                  <p style={{ margin: "0 0 0.35rem", fontWeight: 600 }}>
+                    {quiz.question || "Unfinished question"}
+                  </p>
+                  {quiz.questionType === "multiple-choice" && quiz.options?.length > 0 && (
+                    <p style={{ margin: "0 0 0.35rem", color: "#aaa" }}>
+                      <strong>Choices:</strong> {quiz.options.join(" · ")}
+                    </p>
+                  )}
+                  <p style={{ margin: 0, color: "#aaa" }}>
+                    <strong>Correct answer:</strong> {quiz.correctAnswer || "Not set"}
+                  </p>
                 </li>
               ))}
             </ol>

@@ -11,8 +11,8 @@ export const isModelContentType = (type) =>
 export const CONTENT_TYPES = ["Information", MODEL_CONTENT_TYPE, "Quiz", "Fun Fact"];
 
 const LIMITED_ASSIGNMENT_TYPES = {
-	Landmark: ["Information", MODEL_CONTENT_TYPE, "Quiz"],
-	POI: ["Information", "Quiz"],
+	Landmark: ["Information", MODEL_CONTENT_TYPE, "Quiz", "Fun Fact"],
+	POI: ["Information", "Quiz", "Fun Fact"],
 };
 
 export const getContentAssignmentLimitError = (scope, contentIds, contents) => {

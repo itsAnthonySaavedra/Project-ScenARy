@@ -920,12 +920,8 @@ const UserManagement: React.FC = () => {
                         </button>
                         <button
                           className={tableStyles.btnAction}
-                          title={user.role === "user" ? "App user accounts cannot be edited here" : "Edit"}
-                          disabled={
-                            user.role === "user" ||
-                            user.role === "admin" ||
-                            user.role === "superadmin"
-                          }
+                          title="Accounts cannot be edited after creation. Deactivate or reactivate the account instead."
+                          disabled
                           onClick={() => handleEdit(user)}
                         >
                           <i className="fa-solid fa-pen"></i>
