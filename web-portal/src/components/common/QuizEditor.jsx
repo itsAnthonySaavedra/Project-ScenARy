@@ -1,12 +1,6 @@
 import React from "react";
 import commonStyles from "./Common.module.css";
 
-const questionPlaceholders = [
-  "Example: What was this room originally used for?",
-  "Example: Which material was used to build the main entrance?",
-  "Example: When did the site first open to visitors?",
-];
-
 const QuizEditor = ({
   questions,
   setQuestions,
@@ -117,7 +111,7 @@ const QuizEditor = ({
           <textarea
             className={commonStyles.formControl}
             rows={2}
-            placeholder={questionPlaceholders[questionIndex % questionPlaceholders.length]}
+            placeholder="Enter the question..."
             aria-label={`Question ${questionIndex + 1} text`}
             value={question.question}
             onChange={(event) => updateQuestion(questionIndex, { question: event.target.value })}

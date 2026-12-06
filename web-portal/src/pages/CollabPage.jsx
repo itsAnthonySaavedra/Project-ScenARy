@@ -62,9 +62,6 @@ export default function CollabPage() {
 
   const inputStyle = {
     width: "100%",
-    minWidth: 0,
-    maxWidth: "100%",
-    boxSizing: "border-box",
     padding: "0.65rem",
     borderRadius: "6px",
     background: "rgba(255,255,255,0.06)",
@@ -74,7 +71,7 @@ export default function CollabPage() {
   };
 
   return (
-    <main style={{ width: "100%", minWidth: 0, minHeight: "100vh", paddingBottom: "4rem", boxSizing: "border-box" }}>
+    <main style={{ width: "100%", minHeight: "100vh", paddingBottom: "4rem" }}>
       {/* --- TOP HEADER BAR (Matching LegalDocument) --- */}
       <header
         style={{
@@ -83,8 +80,7 @@ export default function CollabPage() {
           alignItems: "center",
           maxWidth: "1000px",
           margin: "0 auto",
-          padding: "1.5rem clamp(1rem, 4vw, 2rem)",
-          boxSizing: "border-box",
+          padding: "1.5rem 2rem",
           borderBottom: "1px solid rgba(255,255,255,0.1)",
         }}
       >
@@ -112,7 +108,7 @@ export default function CollabPage() {
         </Link>
       </header>
 
-      <div style={{ minWidth: 0, padding: "clamp(1.5rem, 6vw, 3.5rem) clamp(1rem, 4vw, 2rem) 0", boxSizing: "border-box" }}>
+      <div style={{ padding: "3.5rem 2rem 0" }}>
         {/* --- HERO / INTRO SECTION --- */}
         <section style={{ textAlign: "center", maxWidth: "800px", margin: "0 auto 4rem" }}>
           <h1
@@ -280,10 +276,7 @@ export default function CollabPage() {
           <div
             className={styles.modalContent}
             style={{
-              width: "100%",
-              minWidth: 0,
               maxWidth: "680px",
-              boxSizing: "border-box",
               background: "rgba(0,0,0,0.85)",
               margin: "0 auto",
               textAlign: "left",
@@ -296,7 +289,7 @@ export default function CollabPage() {
               </p>
             </div>
 
-            <form onSubmit={handleProposalSubmit} style={{ display: "flex", flexDirection: "column", gap: "1rem", marginTop: "1rem", minWidth: 0 }}>
+            <form onSubmit={handleProposalSubmit} style={{ display: "flex", flexDirection: "column", gap: "1rem", marginTop: "1rem" }}>
               <div
                 style={{
                   background: "rgba(255,255,255,0.03)",
@@ -314,7 +307,7 @@ export default function CollabPage() {
                   <p style={{ color: "var(--color-accent-gold)", fontWeight: "bold", marginBottom: "0.2rem", fontSize: "0.85rem" }}>
                     To:
                   </p>
-                  <p style={{ color: "#fff", fontSize: "1rem", margin: 0, overflowWrap: "anywhere" }}>{COLLAB_EMAIL}</p>
+                  <p style={{ color: "#fff", fontSize: "1rem", margin: 0 }}>{COLLAB_EMAIL}</p>
                 </div>
                 <button
                   type="button"

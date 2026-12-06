@@ -3,7 +3,6 @@ import test from "node:test";
 import {
   evaluateLandmarkReadiness,
   evaluatePoiReadiness,
-  getTargetContentTypeItem,
   getNextRequiredContentType,
   hasPublishedInstitutionARContent,
   hasPublishedLandmarkARContent,
@@ -76,26 +75,6 @@ test("requires visitor-stop information types in Information, Fun Fact, Quiz ord
     ),
     "Fun Fact",
   );
-});
-
-test("finds unpublished target content so it cannot be duplicated", () => {
-  const target = {
-    id: "stop-1",
-    institutionId: "site-1",
-    scope: "POI",
-    contentIds: [],
-  };
-  const existing = {
-    id: "info-1",
-    institutionId: "site-1",
-    targetId: "stop-1",
-    type: "Information",
-    scope: "POI",
-    status: "Awaiting Content",
-  };
-
-  assert.equal(getTargetContentTypeItem(target, "Information", [existing]), existing);
-  assert.equal(getTargetContentTypeItem(target, "Information", [existing], "info-1"), null);
 });
 
 test("floor plans only include published stops with all published content and one complete image reference", () => {

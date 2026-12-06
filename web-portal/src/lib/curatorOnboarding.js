@@ -80,10 +80,6 @@ export const getLandmarkOnboardingStatus = ({
   floorPlan = null,
 }) => {
   const landmarkContent = getLandmarkContent(landmark, contents);
-  const landmarkPois = pois.filter((poi) =>
-    poi.institutionId === landmark?.institutionId &&
-    poi.landmarkId === landmark?.id,
-  );
   const checks = {
     basics: hasLandmarkBasics(landmark),
     landmarkContent: hasRequiredPublishedTypes(landmarkContent),
@@ -91,9 +87,10 @@ export const getLandmarkOnboardingStatus = ({
     floorPlan:
       floorPlan?.institutionId === landmark?.institutionId &&
       floorPlan?.landmarkId === landmark?.id &&
-      landmarkPois.length > 0 &&
-      landmarkPois.every(
+      pois.some(
         (poi) =>
+          poi.institutionId === landmark.institutionId &&
+          poi.landmarkId === landmark.id &&
           poi.floorPlanLandmarkId === landmark.id &&
           hasFloorPlanPosition(poi.floorPlanPosition) &&
           isPoiReadyForFloorPlan(poi, contents),

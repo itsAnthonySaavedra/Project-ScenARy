@@ -34,7 +34,7 @@ test("Landmarks allow one information item, quiz, and VR model per target", () =
   assert.equal(getContentAssignmentLimitError("Landmark", ["landmark-info-2"], items), "");
 });
 
-test("POIs allow one information item, fun fact, and quiz, and no VR models", () => {
+test("POIs allow one information item and quiz, unlimited facts, and no VR models", () => {
   assert.match(
     getContentAssignmentLimitError("POI", ["poi-info-1", "poi-info-2"], items),
     /one Information/,
@@ -43,9 +43,9 @@ test("POIs allow one information item, fun fact, and quiz, and no VR models", ()
     getContentAssignmentLimitError("POI", ["poi-quiz-1", "poi-quiz-2"], items),
     /one Quiz/,
   );
-  assert.match(
+  assert.equal(
     getContentAssignmentLimitError("POI", ["poi-fact-1", "poi-fact-2"], items),
-    /one Fun Fact/,
+    "",
   );
   assert.match(
     getContentAssignmentLimitError("POI", ["poi-model"], items),

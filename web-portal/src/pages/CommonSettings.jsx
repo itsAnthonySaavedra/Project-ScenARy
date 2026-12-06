@@ -38,8 +38,6 @@ const Settings = ({ adminMode = false }) => {
   const [legalUpdatedAt, setLegalUpdatedAt] = useState({});
   const [savingDocument, setSavingDocument] = useState("");
   const [legalMessages, setLegalMessages] = useState({});
-  const canManageLegalDocuments =
-    adminMode && role.toLowerCase() === "admin";
 
   const handleUpdatePassword = async (e) => {
     e.preventDefault();
@@ -130,7 +128,6 @@ const Settings = ({ adminMode = false }) => {
 
   const handleSaveLegalDocument = async (e, documentId) => {
     e.preventDefault();
-    if (!canManageLegalDocuments) return;
     const content = legalContent[documentId] || "";
     const document = legalDocuments.find(({ id }) => id === documentId);
     if (!content.trim()) {
@@ -321,7 +318,7 @@ const Settings = ({ adminMode = false }) => {
         </div>
       </div>
 
-      {canManageLegalDocuments && (
+      {adminMode && (
         <>
           {legalDocuments.map((document) => {
             const message = legalMessages[document.id] || legalMessages.load;

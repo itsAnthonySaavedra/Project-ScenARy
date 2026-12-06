@@ -1,14 +1,10 @@
 import React, { useState } from "react";
-import { arrayUnion, collection, doc, runTransaction, serverTimestamp } from "firebase/firestore";
+import { arrayUnion, collection, doc, serverTimestamp, writeBatch } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
 import { db } from "../../lib/firebase";
 import { createDefaultQuizQuestion } from "../../lib/contentData";
 import { getContentAssignmentLimitError } from "../../lib/contentTypes";
-import {
-  getContentQualityIssues,
-  getNextRequiredContentType,
-  getTargetContentTypeItem,
-} from "../../lib/contentQuality";
+import { getContentQualityIssues, getNextRequiredContentType } from "../../lib/contentQuality";
 import { writeAuditLog } from "../../lib/auditLog";
 import { getFirebaseErrorMessage } from "../../lib/firebaseErrorMessage";
 import commonStyles from "./Common.module.css";
@@ -25,6 +21,8 @@ const PoiContentModal = ({ institutionId, poi, type, contents, onClose, onSaved 
   const [shuffleAnswers, setShuffleAnswers] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [saved, setSaved] = useState(false);
 
   const handleClose = () => {
     if (!saving) onClose();
@@ -41,10 +39,6 @@ const PoiContentModal = ({ institutionId, poi, type, contents, onClose, onSaved 
     const expectedType = getNextRequiredContentType(target, contents);
     if (expectedType !== type) {
       setError(`The next required item for this point of interest is ${expectedType || "already complete"}. Refresh the page and continue there.`);
-      return;
-    }
-    if (getTargetContentTypeItem(target, type, contents)) {
-      setError(`A ${type} item already exists for this point of interest. Publish or edit the existing item instead of creating another.`);
       return;
     }
 
@@ -93,58 +87,32 @@ const PoiContentModal = ({ institutionId, poi, type, contents, onClose, onSaved 
 
     setSaving(true);
     setError("");
-    const contentRef = doc(collection(db, "content"));
-    const poiRef = doc(db, "pois", poi.id);
+    setNotice("");
     try {
-      await runTransaction(db, async (transaction) => {
-        const poiSnapshot = await transaction.get(poiRef);
-        if (!poiSnapshot.exists() || poiSnapshot.data().institutionId !== institutionId.trim()) {
-          throw new Error("This point of interest is no longer available. Refresh and try again.");
-        }
-
-        const currentPoi = { ...poiSnapshot.data(), id: poiSnapshot.id, scope: "POI" };
-        const currentContentIds = Array.isArray(currentPoi.contentIds) ? currentPoi.contentIds : [];
-        const linkedContentSnapshots = await Promise.all(
-          [...new Set(currentContentIds)].map((id) =>
-            transaction.get(doc(db, "content", id)),
-          ),
-        );
-        const linkedContents = linkedContentSnapshots
-          .filter((snapshot) => snapshot.exists())
-          .map((snapshot) => ({ ...snapshot.data(), id: snapshot.id }));
-        const latestContents = [...contents, ...linkedContents];
-        if (getTargetContentTypeItem(currentPoi, type, latestContents)) {
-          throw new Error(
-            `A ${type} item already exists for this point of interest. Publish or edit the existing item instead of creating another.`,
-          );
-        }
-        const latestLimitError = getContentAssignmentLimitError(
-          "POI",
-          [...currentContentIds, contentRef.id],
-          [...latestContents, { ...candidate, id: contentRef.id }],
-        );
-        if (latestLimitError) throw new Error(latestLimitError);
-
-        transaction.set(contentRef, {
-          title: candidate.title,
-          type,
-          scope: "POI",
-          institutionId: institutionId.trim(),
-          targetId: poi.id,
-          targetName: poi.name,
-          status: "Published",
-          needsAttention: false,
-          data,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        transaction.update(poiRef, {
-          contentIds: arrayUnion(contentRef.id),
-          updatedAt: serverTimestamp(),
-        });
+      const contentRef = doc(collection(db, "content"));
+      const batch = writeBatch(db);
+      batch.set(contentRef, {
+        title: candidate.title,
+        type,
+        scope: "POI",
+        institutionId: institutionId.trim(),
+        targetId: poi.id,
+        targetName: poi.name,
+        status: "Published",
+        needsAttention: false,
+        data,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
       });
+      batch.update(doc(db, "pois", poi.id), {
+        contentIds: arrayUnion(contentRef.id),
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+      setSaved(true);
+      setNotice(`${type} was published and attached to ${poi.name || "this point of interest"}.`);
+      await onSaved();
 
-      let auditWarning = "";
       try {
         await writeAuditLog({
           actorId: getAuth().currentUser?.uid,
@@ -164,11 +132,8 @@ const PoiContentModal = ({ institutionId, poi, type, contents, onClose, onSaved 
         });
       } catch (auditError) {
         console.error("Visitor-stop content was saved, but its audit record could not be written:", auditError);
-        auditWarning = "The item was published and attached, but its activity record could not be written.";
+        setError("The item was saved and attached, but its activity record could not be written.");
       }
-      await onSaved();
-      onClose();
-      if (auditWarning) window.alert(auditWarning);
     } catch (saveError) {
       console.error("Unable to create visitor-stop content:", saveError);
       setError(getFirebaseErrorMessage(saveError, "Unable to save and attach this item. Try again."));
@@ -186,52 +151,70 @@ const PoiContentModal = ({ institutionId, poi, type, contents, onClose, onSaved 
       actions={(
         <>
           <button type="button" className={commonStyles.btnCancel} onClick={handleClose} disabled={saving}>
-            Cancel
+            {saved ? "Done" : "Cancel"}
           </button>
-          <button type="submit" form="poi-content-form" className={commonStyles.btnUpdate} disabled={saving}>
-            {saving ? "Saving..." : "Publish and attach"}
-          </button>
+          {!saved && (
+            <button type="submit" form="poi-content-form" className={commonStyles.btnUpdate} disabled={saving}>
+              {saving ? "Saving..." : "Publish and attach"}
+            </button>
+          )}
         </>
       )}
     >
       <form id="poi-content-form" onSubmit={handleSubmit} style={{ display: "grid", gap: 16 }}>
-        <label style={{ display: "grid", gap: 6 }}>
-          Title
-          <input
-            className={commonStyles.formControl}
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            placeholder={`Give this ${type.toLowerCase()} a short title`}
-            required
-            disabled={saving}
-          />
-        </label>
-        {type === "Information" && (
-          <label style={{ display: "grid", gap: 6 }}>
-            Information for visitors
-            <textarea
-              className={commonStyles.formControl}
-              rows={5}
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-              placeholder="Example: Describe what visitors can see here and why it matters."
-              required
-              disabled={saving}
-            />
-          </label>
-        )}
-        {type === "Fun Fact" && <FunFactsEditor facts={facts} setFacts={setFacts} />}
-        {type === "Quiz" && (
-          <QuizEditor
-            questions={questions}
-            setQuestions={setQuestions}
-            shuffleQuestions={shuffleQuestions}
-            setShuffleQuestions={setShuffleQuestions}
-            shuffleAnswers={shuffleAnswers}
-            setShuffleAnswers={setShuffleAnswers}
-          />
+        <div
+          role="status"
+          style={{
+            padding: 12,
+            borderRadius: 8,
+            background: "rgba(212,175,55,.08)",
+            border: "1px solid rgba(212,175,55,.3)",
+            color: "#ddd",
+          }}
+        >
+          This {type} will be published and attached to <strong>{poi?.name || "this point of interest"}</strong>.
+          The content type and destination are fixed for this step.
+        </div>
+        {!saved && (
+          <>
+            <label style={{ display: "grid", gap: 6 }}>
+              Title
+              <input
+                className={commonStyles.formControl}
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                required
+                disabled={saving}
+              />
+            </label>
+            {type === "Information" && (
+              <label style={{ display: "grid", gap: 6 }}>
+                Information for visitors
+                <textarea
+                  className={commonStyles.formControl}
+                  rows={5}
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                  required
+                  disabled={saving}
+                />
+              </label>
+            )}
+            {type === "Fun Fact" && <FunFactsEditor facts={facts} setFacts={setFacts} />}
+            {type === "Quiz" && (
+              <QuizEditor
+                questions={questions}
+                setQuestions={setQuestions}
+                shuffleQuestions={shuffleQuestions}
+                setShuffleQuestions={setShuffleQuestions}
+                shuffleAnswers={shuffleAnswers}
+                setShuffleAnswers={setShuffleAnswers}
+              />
+            )}
+          </>
         )}
         {error && <p role="alert" style={{ color: "#fca5a5", margin: 0 }}>{error}</p>}
+        {notice && <p role="status" style={{ color: "#86efac", margin: 0 }}>{notice}</p>}
       </form>
     </Modal>
   );

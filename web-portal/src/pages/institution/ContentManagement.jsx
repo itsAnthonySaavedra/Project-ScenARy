@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   collection,
   onSnapshot,
+  addDoc,
   updateDoc,
   deleteDoc,
   query,
@@ -40,7 +41,6 @@ import {
   hasReadyLandmarkARContent,
   isContentReady,
   getNextRequiredContentType,
-  getTargetContentTypeItem,
 } from "../../lib/contentQuality";
 import { createDefaultModelSpawnPoint, normalizeModelSpawnPoint, serializeModelSpawnPoint } from "../../lib/modelSpawnPoint";
 import { getFirebaseErrorMessage } from "../../lib/firebaseErrorMessage";
@@ -48,6 +48,7 @@ import { approvePlainModelForInstitution, approveTourForInstitution, isTourPacka
 import { useAuth } from "../../context/AuthContext";
 import LandmarkDiscussion from "../../components/common/LandmarkDiscussion";
 import { useActiveLandmark } from "../../context/ActiveLandmarkContext";
+import { useCuratorSetup } from "../../context/CuratorSetupContext";
 
 const getAudienceLabel = (scope) => (
   scope === "Landmark" ? "Whole site" : scope === "POI" ? "One point of interest" : scope
@@ -56,6 +57,7 @@ const getAudienceLabel = (scope) => (
 const InstituteContentManagement = () => {
   const { currentRole } = useAuth();
   const { activeLandmarkId } = useActiveLandmark();
+  const { lockedLandmarkProgress } = useCuratorSetup();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const requestedPoiId = searchParams.get("poiId") || "";
@@ -557,20 +559,6 @@ const InstituteContentManagement = () => {
       setFormError(`Choose a ${getAudienceLabel(formScope)} to match this content area.`);
       return;
     }
-    if (saveTarget) {
-      const existingTypeItem = getTargetContentTypeItem(
-        saveTarget,
-        selectedType,
-        contents,
-        isEditMode ? editDocId : null,
-      );
-      if (existingTypeItem) {
-        setFormError(
-          `A ${normalizeContentType(selectedType)} item already exists for ${saveTarget.name}. Edit or publish the existing item instead of creating another.`,
-        );
-        return;
-      }
-    }
     if (saveTarget && !isEditMode) {
       const requiredType = getNextRequiredContentType(saveTarget, contents);
       if (requiredType && selectedType !== requiredType) {
@@ -733,55 +721,28 @@ const InstituteContentManagement = () => {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         };
-        const contentRef = doc(collection(db, "content"));
-        const targetRef = doc(db, saveTarget.collectionName, saveTarget.id);
-        await runTransaction(db, async (transaction) => {
-          const targetSnapshot = await transaction.get(targetRef);
-          if (!targetSnapshot.exists() ||
-            targetSnapshot.data().institutionId !== userInstitutionId.trim()) {
-            throw new Error("The selected site is no longer available. Refresh and try again.");
-          }
-
-          const currentTarget = {
-            ...targetSnapshot.data(),
-            id: targetSnapshot.id,
-            scope: saveTarget.scope,
-          };
-          const currentContentIds = Array.isArray(currentTarget.contentIds)
-            ? currentTarget.contentIds
-            : [];
-          const linkedSnapshots = await Promise.all(
-            [...new Set(currentContentIds)].map((id) =>
-              transaction.get(doc(db, "content", id)),
-            ),
-          );
-          const linkedContents = linkedSnapshots
-            .filter((snapshot) => snapshot.exists())
-            .map((snapshot) => ({ ...snapshot.data(), id: snapshot.id }));
-          const latestContents = [...contents, ...linkedContents];
-          if (getTargetContentTypeItem(currentTarget, selectedType, latestContents)) {
-            throw new Error(
-              `A ${normalizeContentType(selectedType)} item already exists for ${saveTarget.name}. Edit or publish the existing item instead of creating another.`,
-            );
-          }
-          const limitError = getContentAssignmentLimitError(
-            saveTarget.scope,
-            [...currentContentIds, contentRef.id],
-            [...latestContents, { ...payload, id: contentRef.id }],
-          );
-          if (limitError) throw new Error(limitError);
-
-          transaction.set(contentRef, payload);
-          transaction.update(targetRef, {
-            contentIds: arrayUnion(contentRef.id),
-            updatedAt: serverTimestamp(),
-          });
-        });
-        savedContentId = contentRef.id;
+        const createdContent = await addDoc(collection(db, "content"), payload);
+        savedContentId = createdContent.id;
         contentSaved = true;
       }
 
-      const targetAssignmentSaved = Boolean(saveTarget && savedContentId);
+      let targetAssignmentSaved = true;
+      if (saveTarget && savedContentId) {
+        try {
+          await updateDoc(doc(db, saveTarget.collectionName, saveTarget.id), {
+            contentIds: arrayUnion(savedContentId),
+          });
+        } catch (assignmentError) {
+          targetAssignmentSaved = false;
+          console.error("Content was saved, but its target assignment could not be saved:", assignmentError);
+          setSaveWarning(
+            getFirebaseErrorMessage(
+              assignmentError,
+              "Content was saved, but it could not be assigned to the selected site or point of interest. Select it in the list and retry the assignment.",
+            ),
+          );
+        }
+      }
 
       try {
         await writeAuditLog({
@@ -1041,19 +1002,24 @@ const InstituteContentManagement = () => {
   const incompleteCount = activeContents.filter((item) => !isContentReady(item)).length;
   const siteReadiness = getInstitutionContentReadiness(activeContents);
   const activeDiscussionLandmark = institutionLandmarks.find((item) => item.id === contentLandmarkId);
-  const activeSiteContentTarget = assignmentTargets.find(
-    (target) => target.collectionName === "landmarks" && target.id === contentLandmarkId,
-  );
-  const hasAllSiteContentTypes = Boolean(
-    activeSiteContentTarget &&
-    ["Information", "Fun Fact", "Quiz"].every((type) =>
-      getTargetContentTypeItem(activeSiteContentTarget, type, contents),
-    ),
-  );
+  const currentSetupStep = lockedLandmarkProgress?.steps?.[lockedLandmarkProgress.stepIndex];
+  const isSiteContentStep = currentSetupStep?.key === "landmarkContent";
+  const isVisitorStopContentStep = currentSetupStep?.key === "poi";
   const previewTarget = assignmentTargets.find((item) => item.id === currentContent?.targetId);
   const previewLandmarkId = currentContent?.data?.landmarkId || previewTarget?.landmarkId || currentContent?.targetId;
   const previewLandmark = institutionLandmarks.find((item) => item.id === previewLandmarkId);
   const formAssignmentTarget = assignmentTargets.find((target) => target.targetKey === formTargetKey);
+  const existingFormContent = contents.find((item) => item.id === editDocId);
+  const requestedPoiFormTarget = requestedPoiId
+    ? assignmentTargets.find((target) => target.collectionName === "pois" && target.id === requestedPoiId)
+    : null;
+  const contentFormTarget = formAssignmentTarget || requestedPoiFormTarget ||
+    assignmentTargets.find((target) =>
+      target.id === existingFormContent?.targetId || target.contentIds?.includes(editDocId),
+    ) ||
+    (formScope === "Landmark"
+      ? assignmentTargets.find((target) => target.collectionName === "landmarks" && target.id === contentLandmarkId)
+      : null);
   const requiredFormType = !isEditMode && formAssignmentTarget
     ? getNextRequiredContentType(formAssignmentTarget, contents)
     : "";
@@ -1073,6 +1039,45 @@ const InstituteContentManagement = () => {
         title="Information Management"
         description="Create and manage information that visitors can access across your selected site."
       />
+      {(isSiteContentStep || isVisitorStopContentStep) && (
+        <section
+          aria-label="Setup guide"
+          style={{
+            marginBottom: 16,
+            padding: 16,
+            borderRadius: 8,
+            color: "#eee",
+            background: "rgba(212,175,55,.08)",
+            border: "1px solid rgba(212,175,55,.35)",
+          }}
+        >
+          <strong style={{ color: "#f3d16f" }}>
+            {isSiteContentStep ? "For the whole site" : "For your point of interest"}
+          </strong>
+          <p style={{ margin: "6px 0 12px", color: "#ccc" }}>
+            {isSiteContentStep
+              ? "Create and publish Information, then a Fun Fact, then a Quiz. Each item is attached to the selected site automatically."
+              : "Create a point of interest first. From it, create and publish Information, then a Fun Fact, then a Quiz; each item will be attached automatically."}
+          </p>
+          {isSiteContentStep ? (
+            <button
+              type="button"
+              className={commonStyles.btnPrimary}
+              onClick={() => handleOpenCreateModal("Landmark")}
+              disabled={!userInstitutionId}
+            >
+              Create site information
+            </button>
+          ) : (
+            <Link
+              to="/institution/pois"
+              className={commonStyles.btnPrimary}
+            >
+              Create or select a point of interest
+            </Link>
+          )}
+        </section>
+      )}
       <div
         role="status"
         style={{
@@ -1163,20 +1168,14 @@ const InstituteContentManagement = () => {
               style={{ width: 220 }}
             />
           </label>
-          {!hasAllSiteContentTypes ? (
-            <button
-              className={tableStyles.btnAdd}
-              onClick={() => handleOpenCreateModal("Landmark", `landmarks:${contentLandmarkId}`)}
-              disabled={!userInstitutionId || !contentLandmarkId}
-              style={{ height: 42 }}
-            >
-              <i className="fa-solid fa-plus"></i> Create site content
-            </button>
-          ) : (
-            <span role="status" style={{ color: "#86efac", alignSelf: "center" }}>
-              Site Information, Fun Fact, and Quiz already exist. Edit or publish the existing items below.
-            </span>
-          )}
+          <button
+            className={tableStyles.btnAdd}
+            onClick={() => handleOpenCreateModal("Landmark", `landmarks:${contentLandmarkId}`)}
+            disabled={!userInstitutionId || !contentLandmarkId}
+            style={{ height: 42 }}
+          >
+            <i className="fa-solid fa-plus"></i> Create site content
+          </button>
         </div>
       </div>
 
@@ -1244,6 +1243,9 @@ const InstituteContentManagement = () => {
         <table className={tableStyles.adminTable}>
           <thead>
             <tr>
+              <th>
+                <span>Attach</span>
+              </th>
               <th>Title</th>
               <th>Linked to</th>
               <th>Type</th>
@@ -1257,6 +1259,32 @@ const InstituteContentManagement = () => {
             {filteredContents.length > 0 ? (
               filteredContents.map((item) => (
                 <tr key={item.id}>
+                  <td>
+                    {getContentScope(item) === "POI" ? (
+                      <span
+                        title="Point-of-interest content is created and attached from the Points of Interest page."
+                        style={{ color: "#a8a29e", fontSize: ".8rem" }}
+                      >
+                        Points of Interest
+                      </span>
+                    ) : (
+                    <button
+                      type="button"
+                      className={selectedContentIds.includes(item.id) ? commonStyles.btnPrimary : commonStyles.btnOutline}
+                      aria-label={`${selectedContentIds.includes(item.id) ? "Unselect" : "Select"} ${item.title || "content"} for assignment`}
+                      aria-pressed={selectedContentIds.includes(item.id)}
+                      onClick={() =>
+                        updateSelectedContentIds((current) =>
+                          current.includes(item.id)
+                            ? current.filter((id) => id !== item.id)
+                            : [...current, item.id],
+                        )
+                      }
+                    >
+                      {selectedContentIds.includes(item.id) ? "Added to selection" : "Add to selection"}
+                    </button>
+                    )}
+                  </td>
                   <td style={{ color: "#fff", fontWeight: "500" }}>
                     {item.title}
                     {item.revisionOf && (
@@ -1321,23 +1349,6 @@ const InstituteContentManagement = () => {
                   </td>
                   <td>
                     <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                      {getContentScope(item) !== "POI" && (
-                        <button
-                          type="button"
-                          className={selectedContentIds.includes(item.id) ? commonStyles.btnPrimary : commonStyles.btnOutline}
-                          aria-label={`${selectedContentIds.includes(item.id) ? "Unselect" : "Select"} ${item.title || "content"} for assignment`}
-                          aria-pressed={selectedContentIds.includes(item.id)}
-                          onClick={() =>
-                            updateSelectedContentIds((current) =>
-                              current.includes(item.id)
-                                ? current.filter((id) => id !== item.id)
-                                : [...current, item.id],
-                            )
-                          }
-                        >
-                          {selectedContentIds.includes(item.id) ? "Selected" : "Select"}
-                        </button>
-                      )}
                       <button
                         className={tableStyles.btnAction}
                         onClick={() => handleView(item)}
@@ -1446,7 +1457,7 @@ const InstituteContentManagement = () => {
             ) : (
               <tr>
                 <td
-                  colSpan={7}
+                  colSpan={8}
                   style={{
                     textAlign: "center",
                     padding: "2rem",
@@ -1493,6 +1504,26 @@ const InstituteContentManagement = () => {
               {formError}
             </div>
           )}
+          <div
+            role="status"
+            style={{
+              padding: 12,
+              marginBottom: 16,
+              borderRadius: 8,
+              background: "rgba(212,175,55,.07)",
+              border: "1px solid rgba(212,175,55,.25)",
+              color: "#ddd",
+            }}
+          >
+            <strong>{formScope === "POI" ? "Point-of-interest content" : "Whole-site content"}</strong>
+            <p style={{ margin: "4px 0 0", color: "#aaa" }}>
+              {formScope === "POI"
+                ? `This existing item belongs to ${contentFormTarget?.name || "its point of interest"}. Create new point-of-interest items from Points of Interest.`
+                : isEditMode
+                  ? `This existing item belongs to ${contentFormTarget?.name || "the active site"}. Its current assignment will be preserved.`
+                  : `This item will appear across ${contentFormTarget?.name || "the active site"} and will be attached automatically.`}
+            </p>
+          </div>
           <div className={commonStyles.formGroup}>
             <label>Title</label>
             <input
@@ -1500,7 +1531,6 @@ const InstituteContentManagement = () => {
               className={commonStyles.formControl}
               value={formTitle}
               onChange={(e) => setFormTitle(e.target.value)}
-              placeholder="e.g. The story of the old bell tower"
               required
             />
           </div>
@@ -1547,7 +1577,7 @@ const InstituteContentManagement = () => {
               </small>
             )}
             <small style={{ display: "block", color: "#888", marginTop: 6 }}>
-              Each target can have one Information item, one Fun Fact, and one Quiz. Edit or publish the existing item instead of creating duplicates.
+              Information, quizzes, and VR models can be reused across targets; limits apply per site or point-of-interest assignment. Fun Facts are unlimited.
             </small>
             {!hasPublishedInstitutionARContent(contents) && (
               <small role="status" style={{ display: "block", color: "#fbbf24", marginTop: 6 }}>
@@ -1589,7 +1619,6 @@ const InstituteContentManagement = () => {
                     rows={3}
                     value={formInfoDesc}
                     onChange={(e) => setFormInfoDesc(e.target.value)}
-                    placeholder="Example: Describe what visitors can see here and why it matters."
                     required
                   />
                 </div>
