@@ -18,6 +18,7 @@ import { getFirebaseErrorMessage } from "../../lib/firebaseErrorMessage";
 import { createDefaultModelSpawnPoint, normalizeModelSpawnPoint, serializeModelSpawnPoint } from "../../lib/modelSpawnPoint";
 import {
   createPoiCatalog,
+  downloadPoiCatalog,
   getPoiCatalogSignature,
   hasCompletePoiCatalogCoverage,
 } from "../../lib/poiCatalog.js";
@@ -309,10 +310,23 @@ const ModelerWorkspace = () => {
   );
   const expectedPoiCatalogSignature = getPoiCatalogSignature(poiCatalog);
   const hasPoiCatalogHandoff = Boolean(
-    hasCompletePoiCatalog &&
-    selectedLandmark?.poiCatalogHandoff?.landmarkId === selectedLandmark.id &&
-    selectedLandmark.poiCatalogHandoff.signature === expectedPoiCatalogSignature,
+    hasCompletePoiCatalog && expectedPoiCatalogSignature,
   );
+
+  const handleDownloadPoiCatalog = () => {
+    if (!poiCatalog?.pois?.length) {
+      setFormError("No ready POI catalog is available to download for this landmark yet.");
+      return;
+    }
+    setFormError("");
+    try {
+      downloadPoiCatalog(poiCatalog);
+    } catch (downloadError) {
+      console.error("Unable to download POI catalog:", downloadError);
+      setFormError("Couldn't start the POI JSON download. Check your browser download settings and try again.");
+    }
+  };
+
   const vrModels = contents.filter(
     (item) =>
       normalizeContentType(item.type) === MODEL_CONTENT_TYPE &&
@@ -493,7 +507,7 @@ const ModelerWorkspace = () => {
       return;
     }
     if (!hasPoiCatalogHandoff) {
-      setFormError("Wait for the Curator to export and share the current POI JSON catalog in this site's discussion.");
+      setFormError("The Curator must finish and link exportable content for every POI on this site before uploading.");
       return;
     }
     if (!hasAR) {
@@ -709,6 +723,30 @@ const ModelerWorkspace = () => {
             ))}
           </ul>
         )}
+        {selectedLandmark && (
+          <div style={{ marginTop: 14, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={handleDownloadPoiCatalog}
+              disabled={!poiCatalog?.pois?.length}
+              style={{
+                border: "1px solid #645326",
+                background: "transparent",
+                color: "#f3d16f",
+                borderRadius: 8,
+                padding: "8px 14px",
+                cursor: poiCatalog?.pois?.length ? "pointer" : "not-allowed",
+              }}
+            >
+              Download POI catalog (JSON)
+            </button>
+            <small style={{ color: "#999" }}>
+              {poiCatalog?.pois?.length
+                ? `Generated automatically from ${poiCatalog.pois.length} ready POI(s) at this site.`
+                : "Available once POIs have ready or published content."}
+            </small>
+          </div>
+        )}
       </section>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 400px), 1fr))", gap: 20, marginTop: 20 }}>
@@ -751,9 +789,7 @@ const ModelerWorkspace = () => {
           </p>
           {!hasPoiCatalogHandoff && (
             <p role="status" style={{ color: "#fbbf24" }}>
-              {hasCompletePoiCatalog
-                ? "Waiting for the Curator to export this site's POI catalog and attach that JSON in the discussion."
-                : "The Curator must finish and link exportable content for every POI before sharing the catalog."}
+              The Curator must finish and link exportable content for every POI before model uploads are available.
             </p>
           )}
           {hasPublishedModel && (
@@ -1047,7 +1083,7 @@ const ModelerWorkspace = () => {
                       }}
                       disabled={!hasPoiCatalogHandoff}
                       title={!hasPoiCatalogHandoff
-                        ? "Wait for the Curator to share the current POI catalog first."
+                        ? "The Curator must finish and link exportable content for every POI first."
                         : "Upload a replacement model for Curator review."}
                     >
                       {item.revisionRequestedAt ? "Start requested revision" : "Start revision"}

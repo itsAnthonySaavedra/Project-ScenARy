@@ -11,6 +11,13 @@ interface SidebarProps {
   role?: "admin" | "superadmin" | "institution" | "3d-modeler";
 }
 
+const ALLOWED_LOCKED_INSTITUTION_PATHS = new Set([
+  "/institution/landmarks",
+  "/institution/content",
+  "/institution/pois",
+  "/institution/floor-plan",
+]);
+
 const ActiveLandmarkPicker: React.FC = () => {
   const {
     activeLandmarkId,
@@ -87,7 +94,13 @@ const InstitutionSidebarNavigation: React.FC<{ links: Array<{ path: string; icon
       {links.map((link) => {
         const isCurrentStep = link.path === currentStep?.path;
         const isPoiContentSupport = link.path === "/institution/content" && canOpenPoiContent;
-        if (navigationLocked && !isCurrentStep && !isPoiContentSupport) {
+        const isAllowedDuringSetup =
+          !navigationLocked ||
+          isCurrentStep ||
+          isPoiContentSupport ||
+          ALLOWED_LOCKED_INSTITUTION_PATHS.has(link.path);
+
+        if (!isAllowedDuringSetup) {
           return (
             <span
               key={link.path}

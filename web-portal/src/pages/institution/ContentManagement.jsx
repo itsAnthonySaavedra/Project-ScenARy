@@ -65,13 +65,9 @@ const InstituteContentManagement = () => {
   const [contents, setContents] = useState([]);
   const [institutionLandmarks, setInstitutionLandmarks] = useState([]);
   const [assignmentTargets, setAssignmentTargets] = useState([]);
-  const [storedSelectedContentIds, setStoredSelectedContentIds] = useState([]);
-  const [selectionLandmarkId, setSelectionLandmarkId] = useState("");
   const [selectedTargetId, setSelectedTargetId] = useState("");
   const [formTargetKey, setFormTargetKey] = useState("");
   const [contentLandmarkId, setContentLandmarkId] = useState(activeLandmarkId);
-  const [bulkMessage, setBulkMessage] = useState("");
-  const [assigningContent, setAssigningContent] = useState(false);
   const [scopeFilter, setScopeFilter] = useState("All");
   const [typeFilter, setTypeFilter] = useState("All");
   const [searchTerm, setSearchTerm] = useState("");
@@ -111,16 +107,6 @@ const InstituteContentManagement = () => {
   const [modelReviewDecision, setModelReviewDecision] = useState("");
   const [modelReviewFeedback, setModelReviewFeedback] = useState("");
   const [savingModelReview, setSavingModelReview] = useState(false);
-  const selectedContentIds =
-    selectionLandmarkId === contentLandmarkId ? storedSelectedContentIds : [];
-  const updateSelectedContentIds = (updater) => {
-    setSelectionLandmarkId(contentLandmarkId);
-    setStoredSelectedContentIds((current) => {
-      const currentSelection =
-        selectionLandmarkId === contentLandmarkId ? current : [];
-      return typeof updater === "function" ? updater(currentSelection) : updater;
-    });
-  };
 
   useEffect(() => {
     setContentLandmarkId(activeLandmarkId);
@@ -430,7 +416,6 @@ const InstituteContentManagement = () => {
         }
       }
       await deleteDoc(doc(db, "content", deleteDocId));
-      updateSelectedContentIds((current) => current.filter((id) => id !== deleteDocId));
       try {
         await writeAuditLog({
           actorId: getAuth().currentUser?.uid,
@@ -451,78 +436,6 @@ const InstituteContentManagement = () => {
       setApprovalError(getFirebaseErrorMessage(error, "Unable to delete this content item."));
     } finally {
       setLoading(false);
-    }
-  };
-
-  const assignSelectedContent = async () => {
-    const target = activeAssignmentTargets.find((item) => item.targetKey === selectedTargetId);
-    if (!target || selectedContentIds.length === 0) return;
-    if (target.scope !== "Landmark") {
-      setBulkMessage("Point-of-interest items are created and attached from the Points of Interest page.");
-      return;
-    }
-    const compatibleIds = selectedContentIds.filter((id) => {
-      const item = contents.find((content) => content.id === id);
-      return item && getContentScope(item) === target.scope;
-    });
-    if (compatibleIds.length === 0) {
-      setBulkMessage(`Select items marked for ${getAudienceLabel(target.scope)} to add them here.`);
-      return;
-    }
-    const requiredType = getNextRequiredContentType(target, contents);
-    if (
-      requiredType &&
-      compatibleIds.some((id) =>
-        normalizeContentType(contents.find((item) => item.id === id)?.type) !== requiredType,
-      )
-    ) {
-      setBulkMessage(`Add and publish ${requiredType} for ${target.name} before attaching the next content type.`);
-      return;
-    }
-    const assignedIds = target.contentIds || [];
-    const newCompatibleIds = compatibleIds.filter((id) => !assignedIds.includes(id));
-    const limitError = getContentAssignmentLimitError(
-      target.scope,
-      [...assignedIds, ...newCompatibleIds],
-      contents,
-    );
-    if (limitError) {
-      setBulkMessage(limitError);
-      return;
-    }
-    setAssigningContent(true);
-    setBulkMessage("");
-    try {
-      await updateDoc(doc(db, target.collectionName, target.id), { contentIds: arrayUnion(...compatibleIds) });
-      let auditWarning = "";
-      try {
-        await writeAuditLog({
-          actorId: getAuth().currentUser?.uid,
-          actorRole: "institution",
-          action: "content.bulk_assigned",
-          entityType: target.scope.toLowerCase(),
-          entityId: target.id,
-          metadata: { institutionId: userInstitutionId, contentIds: compatibleIds },
-          throwOnFailure: true,
-        });
-      } catch (auditError) {
-        console.error("Content was assigned, but its audit record could not be written:", auditError);
-        auditWarning = " The content was assigned, but its activity record could not be written.";
-      }
-      updateSelectedContentIds([]);
-      setSelectedTargetId("");
-      let successMessage = `${compatibleIds.length} item${compatibleIds.length === 1 ? "" : "s"} assigned to ${target.name}.`;
-      if (compatibleIds.length < selectedContentIds.length) {
-        successMessage = `${compatibleIds.length} compatible item${compatibleIds.length === 1 ? " was" : "s were"} assigned to ${target.name}; items from other content areas were skipped.`;
-      }
-      setBulkMessage(`${successMessage}${auditWarning}`);
-    } catch (error) {
-      console.error("Unable to bulk assign content:", error);
-      setBulkMessage(
-        getFirebaseErrorMessage(error, "Unable to assign content. Please try again."),
-      );
-    } finally {
-      setAssigningContent(false);
     }
   };
 
@@ -1015,10 +928,6 @@ const InstituteContentManagement = () => {
   const activeAssignmentTargets = assignmentTargets.filter(
     (target) => target.id === contentLandmarkId || target.landmarkId === contentLandmarkId,
   );
-  const bulkAssignmentTargets = activeAssignmentTargets.filter((target) => target.scope === "Landmark");
-  const activeSelectedTargetId = bulkAssignmentTargets.some(
-    (target) => target.targetKey === selectedTargetId,
-  ) ? selectedTargetId : "";
   const activeTargetIds = new Set(activeAssignmentTargets.map((target) => target.id));
   const activeAssignedContentIds = new Set(
     activeAssignmentTargets.flatMap((target) => target.contentIds || []),
@@ -1184,50 +1093,6 @@ const InstituteContentManagement = () => {
         Use the filters to find existing content. New whole-site items are attached to the selected site automatically.
         Create point-of-interest Information, Fun Facts, and Quizzes from the Points of Interest page so each item is attached to the right point of interest.
       </p>
-
-      {selectedContentIds.length > 0 && (
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", marginBottom: "1rem" }}>
-          <span style={{ color: "#ddd" }}>{selectedContentIds.length} item(s) selected</span>
-          <strong style={{ color: "#d4af37" }}>Attach selected items to:</strong>
-          <select
-            className={commonStyles.formControl}
-            aria-label="Choose assignment target"
-            value={activeSelectedTargetId}
-            onChange={(event) => setSelectedTargetId(event.target.value)}
-            style={{ maxWidth: 320 }}
-          >
-            <option value="">Choose a site...</option>
-            {bulkAssignmentTargets.map((target) => (
-              <option key={target.targetKey} value={target.targetKey}>
-                {getAudienceLabel(target.scope)}: {target.name}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className={commonStyles.btnPrimary}
-            disabled={!activeSelectedTargetId || assigningContent}
-            onClick={assignSelectedContent}
-          >
-            {assigningContent ? "Adding..." : "Add selected here"}
-          </button>
-          <button
-            type="button"
-            className={commonStyles.btnCancel}
-            onClick={() => updateSelectedContentIds([])}
-          >
-            Clear selection
-          </button>
-        </div>
-      )}
-      {bulkMessage && (
-        <p
-          role="status"
-          style={{ color: /^(Unable|Select|Each |VR models)/.test(bulkMessage) ? "#fbbf24" : "#86efac" }}
-        >
-          {bulkMessage}
-        </p>
-      )}
       <div
         style={{
           color: incompleteCount > 0 ? "#fbbf24" : "#4ade80",
@@ -1321,23 +1186,6 @@ const InstituteContentManagement = () => {
                   </td>
                   <td>
                     <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                      {getContentScope(item) !== "POI" && (
-                        <button
-                          type="button"
-                          className={selectedContentIds.includes(item.id) ? commonStyles.btnPrimary : commonStyles.btnOutline}
-                          aria-label={`${selectedContentIds.includes(item.id) ? "Unselect" : "Select"} ${item.title || "content"} for assignment`}
-                          aria-pressed={selectedContentIds.includes(item.id)}
-                          onClick={() =>
-                            updateSelectedContentIds((current) =>
-                              current.includes(item.id)
-                                ? current.filter((id) => id !== item.id)
-                                : [...current, item.id],
-                            )
-                          }
-                        >
-                          {selectedContentIds.includes(item.id) ? "Selected" : "Select"}
-                        </button>
-                      )}
                       <button
                         className={tableStyles.btnAction}
                         onClick={() => handleView(item)}

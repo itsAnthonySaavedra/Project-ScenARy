@@ -24,6 +24,10 @@ import {
 import { getPoiCatalogSignature, isMatchingPoiCatalog } from "../../lib/poiCatalog";
 import styles from "./LandmarkDiscussion.module.css";
 
+const isJsonAttachment = (file) =>
+  Boolean(file) &&
+  (file.type === "application/json" || String(file.name || "").toLowerCase().endsWith(".json"));
+
 const formatMessageTime = (message) => {
   if (message.pending) return "Sending";
   const date = message.createdAt?.toDate?.();
@@ -205,16 +209,20 @@ function LandmarkDiscussionThread({
 
     let poiCatalogSignature = "";
     let nonMatchingCatalogNotice = "";
-    if (poiCatalog && currentRole === "institution" && file?.type === "application/json") {
-      try {
-        const candidate = JSON.parse(await file.text());
-        if (isMatchingPoiCatalog(candidate, poiCatalog)) {
-          poiCatalogSignature = getPoiCatalogSignature(poiCatalog);
-        } else {
-          nonMatchingCatalogNotice = "This JSON was sent, but it does not match the current POI catalog. Model uploads remain locked.";
+    if (currentRole === "institution" && isJsonAttachment(file)) {
+      if (!poiCatalog) {
+        nonMatchingCatalogNotice = "This JSON was sent, but every POI on this site must have linked content before the catalog handoff can be recorded.";
+      } else {
+        try {
+          const candidate = JSON.parse(await file.text());
+          if (isMatchingPoiCatalog(candidate, poiCatalog)) {
+            poiCatalogSignature = getPoiCatalogSignature(poiCatalog);
+          } else {
+            nonMatchingCatalogNotice = "This JSON was sent, but it does not match the current POI catalog. Model uploads remain locked.";
+          }
+        } catch {
+          nonMatchingCatalogNotice = "This JSON was sent, but it could not be read as a POI catalog. Model uploads remain locked.";
         }
-      } catch {
-        nonMatchingCatalogNotice = "This JSON was sent, but it could not be read as a POI catalog. Model uploads remain locked.";
       }
     }
 

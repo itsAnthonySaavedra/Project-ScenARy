@@ -3,6 +3,13 @@ import { Link, Navigate, useLocation } from "react-router-dom";
 import { useActiveLandmark } from "../../context/ActiveLandmarkContext";
 import { useCuratorSetup } from "../../context/CuratorSetupContext";
 
+const ALLOWED_CURATOR_PATHS = new Set([
+  "/institution/landmarks",
+  "/institution/content",
+  "/institution/pois",
+  "/institution/floor-plan",
+]);
+
 const GateMessage = ({ children }) => (
   <section
     role="status"
@@ -74,7 +81,12 @@ const CuratorSetupGate = ({ children }) => {
   const currentStep = steps[stepIndex];
   const isPoiContentSupportRoute =
     currentStep.key === "poi" && location.pathname === "/institution/content";
-  if (location.pathname !== currentStep.path && !isPoiContentSupportRoute) {
+  const canVisitPath =
+    location.pathname === currentStep.path ||
+    isPoiContentSupportRoute ||
+    ALLOWED_CURATOR_PATHS.has(location.pathname);
+
+  if (!canVisitPath) {
     return <Navigate to={currentStep.path} replace />;
   }
 
