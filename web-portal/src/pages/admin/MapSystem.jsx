@@ -48,12 +48,54 @@ const cebuBounds = [
   [9.3826, 123.2324],
   [11.35, 124.1],
 ];
+const cebuLatLngBounds = L.latLngBounds(cebuBounds);
+
+// Landmark details that only System Admins may change after a pin is placed.
+const editableLandmarkFields = {
+  landmarkName: { label: "title", auditAction: "landmark.renamed" },
+  address: { label: "address", auditAction: "landmark.address_updated" },
+};
 
 const markerFieldLabelStyle = {
   color: "#d4af37",
   fontSize: "0.8rem",
   display: "block",
   marginBottom: "4px",
+};
+
+const popupFieldLabelStyle = {
+  display: "block",
+  marginTop: 8,
+  marginBottom: 2,
+  fontSize: "0.8rem",
+  fontWeight: 600,
+  color: "#6b7280",
+};
+
+const formatDistance = (meters) =>
+  meters < 1000 ? `${Math.round(meters)} m` : `${(meters / 1000).toFixed(2)} km`;
+
+const LandmarkDetailField = ({ id, label, value, savedValue, saving, onChange, onSave }) => {
+  const trimmedValue = value.trim();
+  const canSave = Boolean(trimmedValue) && trimmedValue !== savedValue.trim() && !saving;
+  return (
+    <>
+      <label htmlFor={id} style={popupFieldLabelStyle}>
+        {label}
+      </label>
+      <div style={{ display: "flex", gap: 4 }}>
+        <input
+          id={id}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          style={{ minWidth: 0, flex: 1 }}
+        />
+        <button type="button" disabled={!canSave} onClick={() => onSave(value)}>
+          {saving ? "Saving..." : "Save"}
+        </button>
+      </div>
+    </>
+  );
 };
 
 const hasValidCoords = (item) =>
@@ -73,6 +115,11 @@ const MapSystem = () => {
   const [savingInstitutionId, setSavingInstitutionId] = useState(null);
   const [markerFormError, setMarkerFormError] = useState("");
   const [landmarkNameDrafts, setLandmarkNameDrafts] = useState({});
+  const [addressDrafts, setAddressDrafts] = useState({});
+  const [savingDetailKey, setSavingDetailKey] = useState("");
+  const [pendingMove, setPendingMove] = useState(null);
+  const [savingMove, setSavingMove] = useState(false);
+  const [moveError, setMoveError] = useState("");
   const [mapLoadErrors, setMapLoadErrors] = useState({ institutions: "", landmarks: "" });
 
   const [activeExperiences, setActiveExperiences] = useState({});
@@ -274,27 +321,132 @@ const MapSystem = () => {
     }
   };
 
-  const updateLandmarkName = async (markerId, value) => {
-    const trimmedName = value.trim();
-    if (!trimmedName) return;
+  const updateLandmarkDetail = async (marker, field, value) => {
+    const { label, auditAction } = editableLandmarkFields[field];
+    const trimmedValue = value.trim();
+    if (!trimmedValue) return;
+    const previousValue =
+      field === "landmarkName" ? marker.landmarkName || marker.institutionName || "" : marker[field] || "";
+    const setDrafts = field === "landmarkName" ? setLandmarkNameDrafts : setAddressDrafts;
+    setSavingDetailKey(`${marker.id}:${field}`);
     try {
-      await updateDoc(doc(db, "landmarks", markerId), {
-        landmarkName: trimmedName,
+      await updateDoc(doc(db, "landmarks", marker.id), {
+        [field]: trimmedValue,
         updatedAt: serverTimestamp(),
       });
-      const institutionId = markers.find((marker) => marker.id === markerId)?.institutionId;
-      if (institutionId) {
+      setDrafts((current) => {
+        const next = { ...current };
+        delete next[marker.id];
+        return next;
+      });
+      const warnings = [];
+      try {
+        await writeAuditLog({
+          actorId: currentUser?.uid,
+          actorRole: currentRole,
+          action: auditAction,
+          entityType: "landmark",
+          entityId: marker.id,
+          metadata: {
+            institutionId: marker.institutionId || null,
+            landmarkName:
+              field === "landmarkName" ? trimmedValue : marker.landmarkName || marker.institutionName || "",
+            from: previousValue,
+            to: trimmedValue,
+          },
+          throwOnFailure: true,
+        });
+      } catch (auditError) {
+        console.error(`Landmark ${label} updated, but its activity record could not be written:`, auditError);
+        warnings.push("its activity record could not be written");
+      }
+      if (marker.institutionId) {
         try {
-          await syncGeneratedInstitutionTour(institutionId);
+          await syncGeneratedInstitutionTour(marker.institutionId);
         } catch (tourError) {
-          console.error("Landmark name updated, but its generated tour could not be refreshed:", tourError);
-          alert("The landmark name was updated, but its generated tour could not be refreshed.");
+          console.error(`Landmark ${label} updated, but its generated tour could not be refreshed:`, tourError);
+          warnings.push("its generated tour could not be refreshed");
         }
       }
+      if (warnings.length) alert(`The landmark ${label} was updated, but ${warnings.join(" and ")}.`);
     } catch (err) {
-      console.error("Error updating landmark name:", err);
-      alert(getFirebaseErrorMessage(err, "Unable to update the landmark name. Please try again."));
+      console.error(`Error updating landmark ${label}:`, err);
+      alert(getFirebaseErrorMessage(err, `Unable to update the landmark ${label}. Please try again.`));
+    } finally {
+      setSavingDetailKey("");
     }
+  };
+
+  const requestPinMove = (marker, leafletMarker) => {
+    const droppedAt = leafletMarker.getLatLng();
+    if (!cebuLatLngBounds.contains(droppedAt)) {
+      leafletMarker.setLatLng([marker.lat, marker.lng]);
+      alert("Landmark pins must stay inside Cebu Province.");
+      return;
+    }
+    setMoveError("");
+    setPendingMove({
+      markerId: marker.id,
+      institutionId: marker.institutionId || null,
+      name: marker.landmarkName || marker.institutionName || "this landmark",
+      from: { lat: marker.lat, lng: marker.lng },
+      to: { lat: Number(droppedAt.lat.toFixed(6)), lng: Number(droppedAt.lng.toFixed(6)) },
+    });
+  };
+
+  const cancelPinMove = useCallback(() => {
+    setPendingMove(null);
+    setMoveError("");
+  }, []);
+
+  const confirmPinMove = async () => {
+    const move = pendingMove;
+    if (!move) return;
+    setSavingMove(true);
+    setMoveError("");
+    try {
+      await updateDoc(doc(db, "landmarks", move.markerId), {
+        lat: move.to.lat,
+        lng: move.to.lng,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      console.error("Unable to move the landmark pin:", err);
+      setMoveError(getFirebaseErrorMessage(err, "Unable to move the landmark pin. Please try again."));
+      setSavingMove(false);
+      return;
+    }
+    setPendingMove(null);
+    setSavingMove(false);
+    const warnings = [];
+    try {
+      await writeAuditLog({
+        actorId: currentUser?.uid,
+        actorRole: currentRole,
+        action: "landmark.pin_moved",
+        entityType: "landmark",
+        entityId: move.markerId,
+        metadata: {
+          institutionId: move.institutionId,
+          landmarkName: move.name,
+          from: move.from,
+          to: move.to,
+        },
+        throwOnFailure: true,
+      });
+    } catch (auditError) {
+      console.error("Landmark pin moved, but its activity record could not be written:", auditError);
+      warnings.push("its activity record could not be written");
+    }
+    if (move.institutionId) {
+      try {
+        await syncGeneratedInstitutionTour(move.institutionId);
+      } catch (tourError) {
+        console.error("Landmark pin moved, but its generated tour could not be refreshed:", tourError);
+        warnings.push("its generated tour could not be refreshed");
+      }
+    }
+    if (warnings.length) alert(`The pin was moved, but ${warnings.join(" and ")}.`);
   };
 
   function MapEvents() {
@@ -328,7 +480,7 @@ const MapSystem = () => {
         >
           <div>
             <h3 style={{ color: "#d4af37", margin: 0 }}>Cebu Landmark Pins</h3>
-            <small style={{ color: "#855e2e" }}>Locked to Cebu Province · Placed pin coordinates are locked for System Admins</small>
+            <small style={{ color: "#855e2e" }}>Locked to Cebu Province · Drag a pin to move it</small>
           </div>
         </div>
         <div
@@ -350,7 +502,7 @@ const MapSystem = () => {
             <li>Choose the institution that owns it. The new landmark is saved separately as unpublished.</li>
           </ol>
           <p style={{ margin: "8px 0 0" }}>
-            Select an existing pin to review its experiences, rename it, or remove it. System Admins cannot move saved pins—assigned curators can adjust their location in Site Details.
+            Select an existing pin to review its experiences, edit its title or address, or remove it. To move a pin, drag it to the new spot and confirm. Only System Admins can change a landmark’s title, address, or location; curators see them as read-only in Site Details.
           </p>
         </div>
         {Object.entries(mapLoadErrors)
@@ -378,11 +530,16 @@ const MapSystem = () => {
           {activeMarkers.map((marker) => (
             <Marker
               key={marker.id}
-              position={[marker.lat, marker.lng]}
+              position={
+                pendingMove?.markerId === marker.id
+                  ? [pendingMove.to.lat, pendingMove.to.lng]
+                  : [marker.lat, marker.lng]
+              }
               icon={mapPinIcon}
-              draggable={false}
+              draggable
               eventHandlers={{
                 click: () => handleMarkerClick(marker.institutionId),
+                dragend: (event) => requestPinMove(marker, event.target),
               }}
             >
               <Popup minWidth={340} maxWidth={460}>
@@ -396,40 +553,26 @@ const MapSystem = () => {
                     </div>
                   )}
                   <div style={{ fontSize: "0.9rem", color: "#6b7280", marginTop: 6 }}>
-                    Pin: {marker.lat.toFixed(5)}, {marker.lng.toFixed(5)} (locked)
+                    Pin: {marker.lat.toFixed(5)}, {marker.lng.toFixed(5)} · drag the pin to move it
                   </div>
-                  <div style={{ display: "flex", gap: 4, marginTop: 8 }}>
-                    <input
-                      aria-label="Landmark name"
-                      value={landmarkNameDrafts[marker.id] ?? marker.landmarkName ?? marker.institutionName ?? ""}
-                      onChange={(event) =>
-                        setLandmarkNameDrafts((current) => ({ ...current, [marker.id]: event.target.value }))
-                      }
-                      style={{ minWidth: 0, flex: 1 }}
-                    />
-                    <button
-                      type="button"
-                      disabled={
-                        !(
-                          landmarkNameDrafts[marker.id] ??
-                          marker.landmarkName ??
-                          marker.institutionName ??
-                          ""
-                        ).trim()
-                      }
-                      onClick={() =>
-                        updateLandmarkName(
-                          marker.id,
-                          landmarkNameDrafts[marker.id] ??
-                            marker.landmarkName ??
-                            marker.institutionName ??
-                            "",
-                        )
-                      }
-                    >
-                      Save
-                    </button>
-                  </div>
+                  <LandmarkDetailField
+                    id={`landmark-title-${marker.id}`}
+                    label="Title"
+                    value={landmarkNameDrafts[marker.id] ?? marker.landmarkName ?? marker.institutionName ?? ""}
+                    savedValue={marker.landmarkName ?? marker.institutionName ?? ""}
+                    saving={savingDetailKey === `${marker.id}:landmarkName`}
+                    onChange={(value) => setLandmarkNameDrafts((current) => ({ ...current, [marker.id]: value }))}
+                    onSave={(value) => updateLandmarkDetail(marker, "landmarkName", value)}
+                  />
+                  <LandmarkDetailField
+                    id={`landmark-address-${marker.id}`}
+                    label="Address"
+                    value={addressDrafts[marker.id] ?? marker.address ?? ""}
+                    savedValue={marker.address ?? ""}
+                    saving={savingDetailKey === `${marker.id}:address`}
+                    onChange={(value) => setAddressDrafts((current) => ({ ...current, [marker.id]: value }))}
+                    onSave={(value) => updateLandmarkDetail(marker, "address", value)}
+                  />
                   {(marker.info?.description || marker.description) && (
                     <p style={{ margin: "8px 0", color: "#4b5563", fontSize: "0.9rem" }}>
                       {marker.info?.description || marker.description}
@@ -618,6 +761,68 @@ const MapSystem = () => {
             </>
           )}
         </div>
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(pendingMove)}
+        onClose={cancelPinMove}
+        title="Move Landmark Pin"
+        actions={
+          <>
+            <button type="button" className={commonStyles.btnCancel} onClick={cancelPinMove}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className={commonStyles.btnUpdate}
+              disabled={savingMove}
+              onClick={confirmPinMove}
+            >
+              {savingMove ? "Saving..." : "Save New Location"}
+            </button>
+          </>
+        }
+      >
+        {pendingMove && (
+          <>
+            {moveError && (
+              <div role="alert" style={{ color: "#fca5a5", marginBottom: "1rem" }}>
+                {moveError}
+              </div>
+            )}
+            <p style={{ margin: "0 0 1rem", color: "#d6d3d1", lineHeight: 1.55 }}>
+              Move <strong style={{ color: "#fff" }}>{pendingMove.name}</strong> to where you dropped the pin?
+            </p>
+            <dl
+              style={{
+                display: "grid",
+                gridTemplateColumns: "auto 1fr",
+                gap: "0.35rem 1rem",
+                margin: 0,
+                fontSize: "0.9rem",
+                color: "#a8a29e",
+              }}
+            >
+              <dt>From</dt>
+              <dd style={{ margin: 0, color: "#e7e5e4" }}>
+                {pendingMove.from.lat.toFixed(5)}, {pendingMove.from.lng.toFixed(5)}
+              </dd>
+              <dt>To</dt>
+              <dd style={{ margin: 0, color: "#e7e5e4" }}>
+                {pendingMove.to.lat.toFixed(5)}, {pendingMove.to.lng.toFixed(5)}
+              </dd>
+              <dt>Distance</dt>
+              <dd style={{ margin: 0, color: "#e7e5e4" }}>
+                about{" "}
+                {formatDistance(
+                  L.latLng(pendingMove.from.lat, pendingMove.from.lng).distanceTo(
+                    L.latLng(pendingMove.to.lat, pendingMove.to.lng),
+                  ),
+                )}
+              </dd>
+            </dl>
+          </>
+        )}
       </Modal>
     </div>
   );
