@@ -31,6 +31,9 @@ const landmarkPinIcon = L.divIcon({
   popupAnchor: [0, -46],
 });
 
+// Site name, address, and map location are managed by System Admins in Map System.
+const adminManagedFieldStyle = { color: "#a8a29e", borderStyle: "dashed", cursor: "default" };
+
 const DEFAULT_CENTER = [10.3157, 123.8854];
 const CEBU_BOUNDS = [
   [9.3826, 123.2324],
@@ -348,6 +351,10 @@ const LandmarkManagement = () => {
   };
 
   const handleSavePinLocation = async () => {
+    if (curatorCannotEditAdminFields) {
+      setPageError("Only System Admins can move a site's map pin.");
+      return;
+    }
     if (!institutionId || !selectedLandmarkId || !draftCoords) {
       setPageError("Select a landmark and choose a pin position first.");
       return;
@@ -414,8 +421,10 @@ const LandmarkManagement = () => {
     const name = form.name.trim();
     const description = form.description.trim();
     const address = form.address.trim();
-    if (!name || !description) {
-      setPageError("Enter both a landmark name and description.");
+    if (!description || (!name && !curatorCannotEditAdminFields)) {
+      setPageError(
+        curatorCannotEditAdminFields ? "Enter a site description." : "Enter both a landmark name and description.",
+      );
       return;
     }
     if (
@@ -518,18 +527,21 @@ const LandmarkManagement = () => {
         setSelectedLandmarkId(createdLandmark.id);
       } else {
         const isPublished = formStatus === "Published";
+        // Curators never write the admin-managed fields, so a stale form can't undo a System Admin's
+        // rename, address change, or pin move.
+        const adminManagedUpdates = curatorCannotEditAdminFields
+          ? {}
+          : { landmarkName: name, address, ...coordUpdates };
         await updateDoc(doc(db, "landmarks", selectedLandmarkId), {
-          landmarkName: name,
+          ...adminManagedUpdates,
           description,
           info: { description },
-          address,
           dayPassPriceCentavos: form.dayPassPriceCentavos === ""
             ? null
             : Math.round(Number(form.dayPassPriceCentavos) * 100),
           status: formStatus,
           isPublished,
           ...(isPublished ? { publishedAt: serverTimestamp() } : { publishedAt: null }),
-          ...coordUpdates,
           imageUrl: uploadedImage?.url || form.imageUrl,
           imageStoragePath: uploadedImage?.storagePath || form.imageStoragePath,
           imageFileName: uploadedImage?.fileName || form.imageFileName,
@@ -790,7 +802,9 @@ const LandmarkManagement = () => {
       )}
 
       <p style={{ color: "#999", margin: "0 0 20px", fontSize: 14 }}>
-        Review this site’s details, attach published visitor information, set its day-pass price, and adjust its map location.
+        {curatorCannotEditAdminFields
+          ? "Review this site’s details, attach published visitor information, and set its day-pass price."
+          : "Review this site’s details, attach published visitor information, set its day-pass price, and adjust its map location."}
       </p>
 
       <div
@@ -827,12 +841,19 @@ const LandmarkManagement = () => {
             </small>
           )}
 
+          {curatorCannotEditAdminFields && (
+            <p style={{ color: "#a8a29e", margin: 0, fontSize: 13 }}>
+              The site name, address, and map location are set by your System Admin. Contact them if any of
+              these need to change.
+            </p>
+          )}
           <input
             className={commonStyles.formControl}
             placeholder="Site name"
             value={form.name}
             onChange={(e) => updateField("name", e.target.value)}
             readOnly={curatorCannotEditAdminFields}
+            style={curatorCannotEditAdminFields ? adminManagedFieldStyle : undefined}
             aria-label="Site name"
             required
           />
@@ -849,14 +870,16 @@ const LandmarkManagement = () => {
             />
           </label>
           <label htmlFor="landmark-address" style={{ color: "#fff", display: "grid", gap: 6 }}>
-            Address or location (optional)
+            {curatorCannotEditAdminFields ? "Address or location" : "Address or location (optional)"}
             <input
               id="landmark-address"
               className={commonStyles.formControl}
               type="text"
-              placeholder="e.g. 123 Main Street, Cebu City"
+              placeholder={curatorCannotEditAdminFields ? "No address set" : "e.g. 123 Main Street, Cebu City"}
               value={form.address}
               onChange={(event) => updateField("address", event.target.value)}
+              readOnly={curatorCannotEditAdminFields}
+              style={curatorCannotEditAdminFields ? adminManagedFieldStyle : undefined}
             />
           </label>
           <label htmlFor="landmark-day-pass-price" style={{ color: "#fff", display: "grid", gap: 6 }}>
