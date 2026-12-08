@@ -106,6 +106,10 @@ const getUserRoleLabel = (role: UserType["role"]) =>
         : role === "3d-modeler" ? "Model Creator"
           : role;
 
+// Sign-in matches roles case-insensitively, so match Super System Admin accounts the same way here.
+const isSuperAdminAccount = (user: Pick<UserType, "role"> | null | undefined) =>
+  String(user?.role || "").trim().toLowerCase() === "superadmin";
+
 const getUserInstitutionIds = (user: Pick<UserType, "institutionId" | "institutionIds"> | null | undefined): string[] => {
   if (!user) return [];
   const fromArray = Array.isArray(user.institutionIds)
@@ -214,7 +218,7 @@ const UserManagement: React.FC = () => {
      ACTIONS
   ===================== */
   const handleUserActiveToggle = async (user: UserType) => {
-    if (user.role === "superadmin" && currentRole !== "superadmin") {
+    if (isSuperAdminAccount(user) && currentRole !== "superadmin") {
       alert("Only a Super System Admin can change a Super System Admin account's status.");
       return;
     }
@@ -509,7 +513,7 @@ const UserManagement: React.FC = () => {
   const handleAdd = () => {
     setUserFormError("");
     setCurrentUser(null);
-    setSelectedRole("curator");
+    setSelectedRole(currentRole === "admin" ? "3d-modeler" : "curator");
     setSelectedInstitutionIds([]);
     setIsModalOpen(true);
   };
@@ -567,12 +571,17 @@ const UserManagement: React.FC = () => {
       setUserFormError("Only a Super System Admin can assign or modify the Super System Admin role.");
       return;
     }
-    if (currentUser?.role === "superadmin" && !isSuperAdmin) {
+    if (isSuperAdminAccount(currentUser) && !isSuperAdmin) {
       setUserFormError("Only a Super System Admin can edit a Super System Admin account.");
       return;
     }
     if (!isAdminOrSuperAdmin && currentUser && role !== currentUser.role) {
       setUserFormError("You do not have permission to change account roles.");
+      return;
+    }
+    // System Admins may only create Model Creator accounts; curators come from institution registration.
+    if (!currentUser && currentRole === "admin" && role !== "3d-modeler") {
+      setUserFormError("System Admins can only add Model Creator accounts.");
       return;
     }
     if (role === "curator" && !primaryInstitutionId) {
@@ -765,9 +774,10 @@ const UserManagement: React.FC = () => {
   /* =====================
      FILTER
   ===================== */
+  // Only a Super System Admin may see Super System Admin accounts; System Admins never list them.
   const filteredUsers = users.filter(
     (u) =>
-      (currentRole === "superadmin" || u.role !== "superadmin") &&
+      (currentRole === "superadmin" || !isSuperAdminAccount(u)) &&
       (
         getUserDisplayName(u).toLowerCase().includes(searchTerm.toLowerCase()) ||
         (u.email || "").toLowerCase().includes(searchTerm.toLowerCase())
@@ -780,12 +790,14 @@ const UserManagement: React.FC = () => {
 
   const availableRoles: UserAssignmentRole[] =
     currentRole === "superadmin"
-      ? currentUser?.role === "superadmin"
+      ? isSuperAdminAccount(currentUser)
         ? ["superadmin"]
         : ["admin", "curator", "3d-modeler"]
-      : currentUser?.role === "superadmin"
+      : isSuperAdminAccount(currentUser)
         ? ["superadmin"]
-        : ["admin", "curator", "3d-modeler"];
+        : !currentUser
+          ? ["3d-modeler"]
+          : ["admin", "curator", "3d-modeler"];
 
   /* =====================
      UI
@@ -905,7 +917,7 @@ const UserManagement: React.FC = () => {
                           className={tableStyles.btnAction}
                           title={user.status === "Active" ? "Deactivate account" : "Reactivate account"}
                           style={{ borderColor: user.status === "Active" ? "#ef4444" : "#4ade80", color: user.status === "Active" ? "#ef4444" : "#4ade80" }}
-                          disabled={user.role === "superadmin" && currentRole !== "superadmin"}
+                          disabled={isSuperAdminAccount(user) && currentRole !== "superadmin"}
                           onClick={() => handleUserActiveToggle(user)}
                         >
                           <i className={`fa-solid ${user.status === "Active" ? "fa-user-slash" : "fa-user-check"}`}></i>
@@ -1019,7 +1031,7 @@ const UserManagement: React.FC = () => {
                   disabled={
                     Boolean(authUser && currentUser && authUser.uid === currentUser.id) ||
                     currentUser?.role === "admin" ||
-                    currentUser?.role === "superadmin"
+                    isSuperAdminAccount(currentUser)
                   }
                   onChange={(event) => {
                     const nextRole = event.target.value as UserAssignmentRole;
