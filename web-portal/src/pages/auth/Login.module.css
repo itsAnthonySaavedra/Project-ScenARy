@@ -32,9 +32,20 @@
 }
 
 .logoIcon {
-    font-size: 2.5rem;
-    color: var(--color-accent-gold);
-    margin-bottom: 1rem;
+    display: block;
+    width: 4rem;
+    height: 4rem;
+    margin: 0 auto 1rem;
+    border-radius: 0.75rem;
+    object-fit: contain;
+}
+
+.brandMark {
+    display: block;
+    width: 4rem;
+    height: 4rem;
+    margin: 0 auto 0.65rem;
+    object-fit: contain;
 }
 
 .logoArea h3 {
@@ -77,6 +88,46 @@
 .formControl:focus {
     outline: none;
     border-color: var(--color-accent-gold);
+}
+
+.passwordField {
+    position: relative;
+}
+
+.passwordField .formControl {
+    padding-right: 3rem;
+}
+
+.passwordToggle {
+    position: absolute;
+    top: 50%;
+    right: 0.75rem;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-text-muted);
+    cursor: pointer;
+}
+
+.passwordToggle:hover,
+.passwordToggle:focus-visible {
+    color: var(--color-accent-gold);
+}
+
+.passwordToggle:focus-visible {
+    outline: 2px solid var(--color-accent-gold);
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+
+.passwordToggle:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
 }
 
 .btnPrimary {
@@ -137,5 +188,31 @@
     to {
         opacity: 1;
         transform: translateY(0);
+    }
+}
+
+@media (max-width: 480px) {
+    .authContainer {
+        min-height: 100svh;
+        padding: 4.5rem 0.75rem 1rem;
+    }
+
+    .authWrapper {
+        padding: 0;
+    }
+
+    .glassCard {
+        padding: 2rem 1.25rem;
+        border-radius: 14px;
+    }
+
+    .logoArea {
+        margin-bottom: 1.75rem;
+    }
+
+    .btnBack {
+        top: 1rem;
+        left: 0.75rem;
+        font-size: 0.9rem;
     }
 }

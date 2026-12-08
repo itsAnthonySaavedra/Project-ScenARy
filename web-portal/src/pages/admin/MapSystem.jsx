@@ -1,0 +1,626 @@
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  MapContainer,
+  TileLayer,
+  Marker,
+  Popup,
+  useMapEvents,
+} from "react-leaflet";
+import {
+  collection,
+  onSnapshot,
+  addDoc,
+  deleteDoc,
+  updateDoc,
+  doc,
+  serverTimestamp,
+  query,
+  where,
+  getDocs,
+} from "firebase/firestore";
+import { db } from "../../lib/firebase";
+import { useAuth } from "../../context/AuthContext";
+import { writeAuditLog } from "../../lib/auditLog";
+import PageHeader from "../../components/common/PageHeader";
+import Modal from "../../components/common/Modal";
+import commonStyles from "../../components/common/Common.module.css";
+import { buildGeneratedExperiences } from "../../lib/generatedExperiences";
+import { syncGeneratedInstitutionTour } from "../../lib/generatedTours";
+import { isInstitutionActive } from "../../lib/institutionStatus";
+import { getFirebaseErrorMessage } from "../../lib/firebaseErrorMessage";
+import "leaflet/dist/leaflet.css";
+import L from "leaflet";
+
+const mapPinIcon = L.divIcon({
+  className: "",
+  html: `<svg xmlns="http://www.w3.org/2000/svg" width="44" height="52" viewBox="0 0 44 52" style="filter: drop-shadow(0 3px 4px rgba(0,0,0,.45))">
+    <path d="M22 2C10.95 2 2 10.72 2 21.48 2 35.1 22 50 22 50s20-14.9 20-28.52C42 10.72 33.05 2 22 2Z" fill="#f4c542" stroke="#755300" stroke-width="2"/>
+    <circle cx="22" cy="21" r="11" fill="#fffaf0"/>
+    <path d="M14.5 25.5V18l7.5-4 7.5 4v7.5h-5v-5h-5v5h-5Z" fill="#755300" stroke="#755300" stroke-linejoin="round"/>
+    <path d="M20 17.5h4" stroke="#fffaf0" stroke-width="1.5" stroke-linecap="round"/>
+  </svg>`,
+  iconSize: [44, 52],
+  iconAnchor: [22, 50],
+  popupAnchor: [0, -46],
+});
+
+const cebuBounds = [
+  [9.3826, 123.2324],
+  [11.35, 124.1],
+];
+
+const markerFieldLabelStyle = {
+  color: "#d4af37",
+  fontSize: "0.8rem",
+  display: "block",
+  marginBottom: "4px",
+};
+
+const hasValidCoords = (item) =>
+  typeof item?.lat === "number" &&
+  Number.isFinite(item.lat) &&
+  typeof item?.lng === "number" &&
+  Number.isFinite(item.lng);
+
+const MapSystem = () => {
+  const { currentUser, currentRole } = useAuth();
+  const [markers, setMarkers] = useState([]);
+  const [institutions, setInstitutions] = useState([]);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [tempCoords, setTempCoords] = useState(null);
+  const [landmarkName, setLandmarkName] = useState("");
+  const [address, setAddress] = useState("");
+  const [savingInstitutionId, setSavingInstitutionId] = useState(null);
+  const [markerFormError, setMarkerFormError] = useState("");
+  const [landmarkNameDrafts, setLandmarkNameDrafts] = useState({});
+  const [mapLoadErrors, setMapLoadErrors] = useState({ institutions: "", landmarks: "" });
+
+  const [activeExperiences, setActiveExperiences] = useState({});
+  const [loadingExperiences, setLoadingExperiences] = useState({});
+  const [experienceErrors, setExperienceErrors] = useState({});
+  const activeInstitutions = institutions.filter(isInstitutionActive);
+  const activeInstitutionIds = new Set(
+    activeInstitutions.map((institution) => institution.id),
+  );
+  const activeMarkers = markers.filter(
+    (marker) => activeInstitutionIds.has(marker.institutionId) && hasValidCoords(marker),
+  );
+  const savingMarker = savingInstitutionId !== null;
+  const hasMarkerDetails = Boolean(landmarkName.trim() && address.trim());
+  const canSaveMarker = hasMarkerDetails && !savingMarker;
+
+  useEffect(() => {
+    const unsubInst = onSnapshot(
+      collection(db, "institutions"),
+      (snapshot) => {
+        setInstitutions(
+          snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() })),
+        );
+        setMapLoadErrors((current) => ({ ...current, institutions: "" }));
+      },
+      (error) => {
+        console.error("Unable to load institutions for the map:", error);
+        setMapLoadErrors((current) => ({
+          ...current,
+          institutions: getFirebaseErrorMessage(
+            error,
+            "Unable to load institutions. Map pins may be unavailable.",
+          ),
+        }));
+      },
+    );
+
+    const unsubMarkers = onSnapshot(
+      collection(db, "landmarks"),
+      (snapshot) => {
+        setMarkers(snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+        setMapLoadErrors((current) => ({ ...current, landmarks: "" }));
+      },
+      (error) => {
+        console.error("Unable to load landmarks for the map:", error);
+        setMapLoadErrors((current) => ({
+          ...current,
+          landmarks: getFirebaseErrorMessage(
+            error,
+            "Unable to load landmarks. Map pins may be unavailable.",
+          ),
+        }));
+      },
+    );
+
+    return () => {
+      unsubInst();
+      unsubMarkers();
+    };
+  }, []);
+
+  const handleMarkerClick = async (institutionId) => {
+    if (Object.hasOwn(activeExperiences, institutionId)) return;
+
+    setLoadingExperiences((prev) => ({ ...prev, [institutionId]: true }));
+    try {
+      const [poiSnap, contentSnap] = await Promise.all([
+        getDocs(query(collection(db, "pois"), where("institutionId", "==", institutionId.trim()))),
+        getDocs(query(collection(db, "content"), where("institutionId", "==", institutionId.trim()))),
+      ]);
+      const institutionLandmarks = markers.filter(
+        (marker) => marker.institutionId === institutionId,
+      );
+      const experiences = buildGeneratedExperiences(
+        institutionLandmarks,
+        poiSnap.docs.map((item) => ({ id: item.id, ...item.data() })),
+        contentSnap.docs.map((item) => ({ id: item.id, ...item.data() })),
+      );
+      setActiveExperiences((prev) => ({ ...prev, [institutionId]: experiences }));
+      setExperienceErrors((prev) => ({ ...prev, [institutionId]: "" }));
+    } catch (err) {
+      console.error("Error generating landmark experiences:", err);
+      setExperienceErrors((prev) => ({
+        ...prev,
+        [institutionId]: getFirebaseErrorMessage(
+          err,
+          "Unable to load available experiences for this institution.",
+        ),
+      }));
+    } finally {
+      setLoadingExperiences((prev) => ({ ...prev, [institutionId]: false }));
+    }
+  };
+
+  const closeMarkerModal = useCallback(() => {
+    setIsModalOpen(false);
+    setTempCoords(null);
+    setLandmarkName("");
+    setAddress("");
+    setMarkerFormError("");
+  }, []);
+
+  const confirmAddMarker = async (instId, instName) => {
+    if (!tempCoords || !landmarkName.trim() || !address.trim()) {
+      setMarkerFormError("Choose a map location and enter a landmark title and address.");
+      return;
+    }
+    const trimmedLandmarkName = landmarkName.trim();
+    const trimmedAddress = address.trim();
+    setSavingInstitutionId(instId);
+    setMarkerFormError("");
+    let warning = "";
+    try {
+      const createdLandmark = await addDoc(collection(db, "landmarks"), {
+        lat: parseFloat(tempCoords.lat),
+        lng: parseFloat(tempCoords.lng),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        institutionId: instId,
+        institutionName: instName,
+        landmarkName: trimmedLandmarkName,
+        address: trimmedAddress,
+        status: "Unpublished",
+        isPublished: false,
+        publishedAt: null,
+      });
+      try {
+        await writeAuditLog({
+          actorId: currentUser?.uid,
+          actorRole: currentRole,
+          action: "landmark.pin_placed",
+          entityType: "landmark",
+          entityId: createdLandmark.id,
+          metadata: {
+            institutionId: instId,
+            landmarkName: trimmedLandmarkName,
+            address: trimmedAddress,
+            lat: tempCoords.lat,
+            lng: tempCoords.lng,
+          },
+          throwOnFailure: true,
+        });
+      } catch (auditError) {
+        console.error("Landmark pin was placed, but its activity record could not be written:", auditError);
+        warning = "The landmark was saved, but its activity record could not be written.";
+      }
+      try {
+        await syncGeneratedInstitutionTour(instId);
+      } catch (tourError) {
+        console.error("Landmark saved, but its generated tour could not be refreshed:", tourError);
+        warning = [warning, "The generated tour could not be refreshed."].filter(Boolean).join(" ");
+      }
+      closeMarkerModal();
+      if (warning) alert(warning);
+    } catch (err) {
+      console.error("Error saving marker:", err);
+      setMarkerFormError(
+        getFirebaseErrorMessage(err, "Unable to save the landmark. Check your connection and permissions."),
+      );
+    } finally {
+      setSavingInstitutionId(null);
+    }
+  };
+
+  const removeMarker = async (docId) => {
+    try {
+      const marker = markers.find((item) => item.id === docId);
+      await deleteDoc(doc(db, "landmarks", docId));
+      let warning = "";
+      try {
+        await writeAuditLog({
+          actorId: currentUser?.uid,
+          actorRole: currentRole,
+          action: "landmark.pin_removed",
+          entityType: "landmark",
+          entityId: docId,
+          metadata: {
+            institutionId: marker?.institutionId || null,
+            landmarkName: marker?.landmarkName || marker?.institutionName || "",
+          },
+          throwOnFailure: true,
+        });
+      } catch (auditError) {
+        console.error("Landmark pin was removed, but its activity record could not be written:", auditError);
+        warning = "The pin was removed, but its activity record could not be written.";
+      }
+      if (marker?.institutionId) {
+        try {
+          await syncGeneratedInstitutionTour(marker.institutionId);
+        } catch (tourError) {
+          console.error("Landmark deleted, but its generated tour could not be refreshed:", tourError);
+          warning = [warning, "The generated tour could not be refreshed."].filter(Boolean).join(" ");
+        }
+      }
+      if (warning) alert(warning);
+    } catch (err) {
+      console.error("Unable to delete landmark:", err);
+      alert(getFirebaseErrorMessage(err, "Unable to delete the landmark. Please try again."));
+    }
+  };
+
+  const updateLandmarkName = async (markerId, value) => {
+    const trimmedName = value.trim();
+    if (!trimmedName) return;
+    try {
+      await updateDoc(doc(db, "landmarks", markerId), {
+        landmarkName: trimmedName,
+        updatedAt: serverTimestamp(),
+      });
+      const institutionId = markers.find((marker) => marker.id === markerId)?.institutionId;
+      if (institutionId) {
+        try {
+          await syncGeneratedInstitutionTour(institutionId);
+        } catch (tourError) {
+          console.error("Landmark name updated, but its generated tour could not be refreshed:", tourError);
+          alert("The landmark name was updated, but its generated tour could not be refreshed.");
+        }
+      }
+    } catch (err) {
+      console.error("Error updating landmark name:", err);
+      alert(getFirebaseErrorMessage(err, "Unable to update the landmark name. Please try again."));
+    }
+  };
+
+  function MapEvents() {
+    useMapEvents({
+      click: (e) => {
+        setTempCoords(e.latlng);
+        setMarkerFormError("");
+        setIsModalOpen(true);
+      },
+    });
+    return null;
+  }
+
+  return (
+    <div>
+      <PageHeader
+        eyebrow="System Administration"
+        title="Map System"
+        description="Place and maintain landmark map pins, then inspect published experiences."
+      />
+      <div className="chart-card full-width">
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 12,
+            padding: "1rem",
+          }}
+        >
+          <div>
+            <h3 style={{ color: "#d4af37", margin: 0 }}>Cebu Landmark Pins</h3>
+            <small style={{ color: "#855e2e" }}>Locked to Cebu Province · Placed pin coordinates are locked for System Admins</small>
+          </div>
+        </div>
+        <div
+          role="note"
+          style={{
+            margin: "0 1rem 1rem",
+            padding: "12px 14px",
+            border: "1px solid rgba(212,175,55,.25)",
+            borderRadius: 8,
+            background: "rgba(212,175,55,.06)",
+            color: "#cfc8b8",
+            lineHeight: 1.5,
+          }}
+        >
+          <strong>To add another landmark:</strong>
+          <ol style={{ margin: "6px 0 0", paddingLeft: 22 }}>
+            <li>Click the landmark’s location on the map.</li>
+            <li>Enter its title and address. The assigned curator will add the description and image in Site Details.</li>
+            <li>Choose the institution that owns it. The new landmark is saved separately as unpublished.</li>
+          </ol>
+          <p style={{ margin: "8px 0 0" }}>
+            Select an existing pin to review its experiences, rename it, or remove it. System Admins cannot move saved pins—assigned curators can adjust their location in Site Details.
+          </p>
+        </div>
+        {Object.entries(mapLoadErrors)
+          .filter(([, error]) => error)
+          .map(([source, error]) => (
+            <div key={source} role="alert" style={{ color: "#fca5a5", padding: "0 1rem 1rem" }}>
+              {error}
+            </div>
+          ))}
+
+        <MapContainer
+          center={[10.3157, 123.8854]}
+          zoom={12}
+          minZoom={9}
+          maxBounds={cebuBounds}
+          maxBoundsViscosity={1.0}
+          style={{ height: "600px", width: "100%" }}
+        >
+          <TileLayer
+            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            attribution="&copy; OpenStreetMap"
+          />
+          <MapEvents />
+
+          {activeMarkers.map((marker) => (
+            <Marker
+              key={marker.id}
+              position={[marker.lat, marker.lng]}
+              icon={mapPinIcon}
+              draggable={false}
+              eventHandlers={{
+                click: () => handleMarkerClick(marker.institutionId),
+              }}
+            >
+              <Popup minWidth={340} maxWidth={460}>
+                <div style={{ color: "#000", textAlign: "left", minWidth: "300px" }}>
+                  <strong style={{ display: "block", fontSize: "1.25rem", lineHeight: 1.3, overflowWrap: "anywhere" }}>
+                    {marker.landmarkName || marker.institutionName}
+                  </strong>
+                  {marker.address && (
+                    <div style={{ fontSize: "1rem", lineHeight: 1.45, color: "#374151", marginTop: 6, overflowWrap: "anywhere" }}>
+                      {marker.address}
+                    </div>
+                  )}
+                  <div style={{ fontSize: "0.9rem", color: "#6b7280", marginTop: 6 }}>
+                    Pin: {marker.lat.toFixed(5)}, {marker.lng.toFixed(5)} (locked)
+                  </div>
+                  <div style={{ display: "flex", gap: 4, marginTop: 8 }}>
+                    <input
+                      aria-label="Landmark name"
+                      value={landmarkNameDrafts[marker.id] ?? marker.landmarkName ?? marker.institutionName ?? ""}
+                      onChange={(event) =>
+                        setLandmarkNameDrafts((current) => ({ ...current, [marker.id]: event.target.value }))
+                      }
+                      style={{ minWidth: 0, flex: 1 }}
+                    />
+                    <button
+                      type="button"
+                      disabled={
+                        !(
+                          landmarkNameDrafts[marker.id] ??
+                          marker.landmarkName ??
+                          marker.institutionName ??
+                          ""
+                        ).trim()
+                      }
+                      onClick={() =>
+                        updateLandmarkName(
+                          marker.id,
+                          landmarkNameDrafts[marker.id] ??
+                            marker.landmarkName ??
+                            marker.institutionName ??
+                            "",
+                        )
+                      }
+                    >
+                      Save
+                    </button>
+                  </div>
+                  {(marker.info?.description || marker.description) && (
+                    <p style={{ margin: "8px 0", color: "#4b5563", fontSize: "0.9rem" }}>
+                      {marker.info?.description || marker.description}
+                    </p>
+                  )}
+                  {marker.imageUrl && (
+                    <img
+                      src={marker.imageUrl}
+                      alt={marker.landmarkName || "Marker"}
+                      style={{ width: "100%", maxHeight: "180px", objectFit: "cover", borderRadius: "4px" }}
+                    />
+                  )}
+
+                  <hr style={{ border: "0.5px solid #e5e7eb", margin: "8px 0" }} />
+
+                  <div style={{ textAlign: "left", marginBottom: "10px" }}>
+                    <span
+                      style={{
+                        fontSize: "1rem",
+                        fontWeight: "bold",
+                        color: "#855e2e",
+                      }}
+                    >
+                      Available Experiences:
+                    </span>
+                    {loadingExperiences[marker.institutionId] ? (
+                      <div style={{ fontSize: "1rem" }}>Loading experiences...</div>
+                    ) : experienceErrors[marker.institutionId] ? (
+                      <div role="alert" style={{ fontSize: "1rem", color: "#b91c1c" }}>
+                        {experienceErrors[marker.institutionId]}
+                      </div>
+                    ) : activeExperiences[marker.institutionId]?.length > 0 ? (
+                      activeExperiences[marker.institutionId].map((experience) => (
+                        <div
+                          key={experience.id}
+                          style={{
+                            fontSize: "1rem",
+                            lineHeight: 1.45,
+                            padding: "7px 0",
+                            borderBottom: "1px dashed #eee",
+                            display: "flex",
+                            justifyContent: "space-between",
+                            flexWrap: "wrap",
+                            gap: 4,
+                          }}
+                        >
+                          <span style={{ minWidth: 140, overflowWrap: "anywhere" }}>📍 {experience.title}</span>
+                          <span style={{ color: "#C19A4B", overflowWrap: "anywhere" }}>
+                            {experience.isReleased
+                              ? `${experience.poiCount} points of interest · ${experience.contentItems.length} items`
+                              : "AR / VR pair pending"}
+                          </span>
+                        </div>
+                      ))
+                    ) : (
+                      <div style={{ fontSize: "1rem", color: "#888" }}>
+                        No landmarks configured yet.
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => removeMarker(marker.id)}
+                    style={{
+                      cursor: "pointer",
+                      backgroundColor: "#ef4444",
+                      color: "white",
+                      border: "none",
+                      padding: "8px 12px",
+                      borderRadius: "4px",
+                      width: "100%",
+                      fontSize: "1rem",
+                      fontWeight: 600,
+                    }}
+                  >
+                    Delete Pin
+                  </button>
+                </div>
+              </Popup>
+            </Marker>
+          ))}
+        </MapContainer>
+      </div>
+
+      <Modal
+        isOpen={isModalOpen}
+        onClose={closeMarkerModal}
+        title="Create Landmark"
+        actions={
+          <button type="button" className={commonStyles.btnCancel} onClick={closeMarkerModal}>
+            Cancel
+          </button>
+        }
+      >
+        {markerFormError && (
+          <div role="alert" style={{ color: "#fca5a5", marginBottom: "1rem" }}>
+            {markerFormError}
+          </div>
+        )}
+        <p style={{ fontSize: "0.85rem", lineHeight: 1.55, color: "#a8a29e", margin: "0 0 1.25rem" }}>
+          Clicked coordinates:{" "}
+          <strong style={{ color: "#e7e5e4" }}>
+            {tempCoords?.lat.toFixed(5)}, {tempCoords?.lng.toFixed(5)}
+          </strong>
+          . Enter the landmark title and address, then select the owning institution to save it. The curator adds the site description, picture, and day-pass details in Site Details.
+        </p>
+
+        <div style={{ marginBottom: "1.2rem" }}>
+          <label htmlFor="new-landmark-title" style={markerFieldLabelStyle}>
+            Landmark title:
+          </label>
+          <input
+            id="new-landmark-title"
+            className={commonStyles.formControl}
+            value={landmarkName}
+            onChange={(event) => setLandmarkName(event.target.value)}
+            placeholder="e.g. Main Gallery"
+            required
+            autoFocus
+          />
+        </div>
+
+        <div style={{ marginBottom: "1.2rem" }}>
+          <label htmlFor="new-landmark-address" style={markerFieldLabelStyle}>
+            Address or location:
+          </label>
+          <input
+            id="new-landmark-address"
+            className={commonStyles.formControl}
+            value={address}
+            onChange={(event) => setAddress(event.target.value)}
+            placeholder="e.g. 123 Main Street, Cebu City"
+            required
+          />
+        </div>
+
+        <div>
+          <span id="new-landmark-institution-label" style={markerFieldLabelStyle}>
+            Owning institution (click one to save):
+          </span>
+          {activeInstitutions.length === 0 ? (
+            <p style={{ margin: 0, color: "#a8a29e", fontSize: "0.85rem" }}>
+              No active institutions are available. Register or reactivate an institution before adding a landmark.
+            </p>
+          ) : (
+            <>
+              {!hasMarkerDetails && (
+                <p style={{ margin: "0 0 0.6rem", color: "#a8a29e", fontSize: "0.8rem" }}>
+                  Enter a landmark title and address to enable these buttons.
+                </p>
+              )}
+              <div
+                role="group"
+                aria-labelledby="new-landmark-institution-label"
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "0.6rem",
+                  maxHeight: "200px",
+                  overflowY: "auto",
+                  paddingRight: "5px",
+                }}
+              >
+                {activeInstitutions.map((inst) => (
+                  <button
+                    type="button"
+                    key={inst.id}
+                    disabled={!canSaveMarker}
+                    onClick={() => confirmAddMarker(inst.id, inst.name)}
+                    style={{
+                      padding: "12px",
+                      backgroundColor: "#262626",
+                      color: "white",
+                      border: "1px solid #404040",
+                      borderRadius: "4px",
+                      textAlign: "left",
+                      cursor: canSaveMarker ? "pointer" : "not-allowed",
+                      opacity: canSaveMarker || savingInstitutionId === inst.id ? 1 : 0.45,
+                    }}
+                  >
+                    {savingInstitutionId === inst.id ? "Saving landmark..." : inst.name}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      </Modal>
+    </div>
+  );
+};
+
+export default MapSystem;
