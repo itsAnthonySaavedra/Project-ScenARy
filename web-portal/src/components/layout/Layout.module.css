@@ -64,6 +64,16 @@
     margin: 0;
 }
 
+.userInstitution {
+    display: block;
+    margin: 2px 0 1px;
+    color: var(--color-accent-gold);
+    font-size: 0.8rem;
+    font-weight: 600;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
 .btnLogout {
     margin-left: auto;
     background: none;
@@ -118,6 +128,53 @@
 .navItem i {
     width: 20px;
     text-align: center;
+}
+
+/* Marks the menu item where the curator's next required setup step is. */
+.setupHint {
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    margin-left: auto;
+    color: #1c1917;
+    font-size: 0.75rem;
+    font-weight: 800;
+    line-height: 1;
+    background: #f4c542;
+    border-radius: 50%;
+    animation: setupHintPulse 1.8s ease-out infinite;
+}
+
+@keyframes setupHintPulse {
+    0% {
+        box-shadow: 0 0 0 0 rgba(244, 197, 66, 0.55);
+    }
+    70% {
+        box-shadow: 0 0 0 8px rgba(244, 197, 66, 0);
+    }
+    100% {
+        box-shadow: 0 0 0 0 rgba(244, 197, 66, 0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .setupHint {
+        animation: none;
+    }
+}
+
+.visuallyHidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
 }
 
 /* Header */

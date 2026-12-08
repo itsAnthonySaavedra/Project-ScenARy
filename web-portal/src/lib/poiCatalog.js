@@ -105,14 +105,20 @@ export function createPoiCatalog(institutionId, landmark, pois, contents, { incl
   };
 }
 
-export function downloadPoiCatalog(catalog) {
+export function getPoiCatalogFileName(catalog) {
   const name = catalog.landmarkName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  const blob = new Blob([JSON.stringify(catalog, null, 2) + "\n"], { type: "application/json;charset=utf-8" });
+  return (name || "landmark") + "-pois.json";
+}
+
+const poiCatalogJson = (catalog) => JSON.stringify(catalog, null, 2) + "\n";
+
+export function downloadPoiCatalog(catalog) {
+  const blob = new Blob([poiCatalogJson(catalog)], { type: "application/json;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   try {
     const link = document.createElement("a");
     link.href = url;
-    link.download = (name || "landmark") + "-pois.json";
+    link.download = getPoiCatalogFileName(catalog);
     link.click();
   } finally {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);

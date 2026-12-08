@@ -7,8 +7,6 @@ import {
   onSnapshot,
   orderBy,
   query,
-  serverTimestamp,
-  updateDoc,
 } from "firebase/firestore";
 import { db } from "../../lib/firebase";
 import { writeAuditLog } from "../../lib/auditLog";
@@ -21,12 +19,7 @@ import {
   discussionAttachmentUrl,
   sendLandmarkMessage,
 } from "../../lib/landmarkMessages";
-import { getPoiCatalogSignature, isMatchingPoiCatalog } from "../../lib/poiCatalog";
 import styles from "./LandmarkDiscussion.module.css";
-
-const isJsonAttachment = (file) =>
-  Boolean(file) &&
-  (file.type === "application/json" || String(file.name || "").toLowerCase().endsWith(".json"));
 
 const formatMessageTime = (message) => {
   if (message.pending) return "Sending";
@@ -101,7 +94,6 @@ function LandmarkDiscussionThread({
   suspended,
   currentRole,
   currentUser,
-  poiCatalog,
 }) {
   const headingId = useId();
   const regionId = useId();
@@ -187,6 +179,20 @@ function LandmarkDiscussionThread({
     setCount((value) => value + DISCUSSION_PAGE_SIZE);
   };
 
+  const resolveSenderName = async () => {
+    if (!senderNameRef.current) {
+      const fallback = currentUser.displayName || currentUser.email?.split("@")[0] || "User";
+      try {
+        const profile = await getDoc(doc(db, "users", currentUser.uid));
+        senderNameRef.current = profile.data()?.name || fallback;
+      } catch {
+        // A missing profile must not prevent an authenticated user from sending.
+        senderNameRef.current = fallback;
+      }
+    }
+    return senderNameRef.current;
+  };
+
   const handleSend = async (event) => {
     event.preventDefault();
     const messageText = text.trim();
@@ -207,25 +213,6 @@ function LandmarkDiscussionThread({
     setSendNotice("");
     setUploadPercent(null);
 
-    let poiCatalogSignature = "";
-    let nonMatchingCatalogNotice = "";
-    if (currentRole === "institution" && isJsonAttachment(file)) {
-      if (!poiCatalog) {
-        nonMatchingCatalogNotice = "This JSON was sent, but every POI on this site must have linked content before the catalog handoff can be recorded.";
-      } else {
-        try {
-          const candidate = JSON.parse(await file.text());
-          if (isMatchingPoiCatalog(candidate, poiCatalog)) {
-            poiCatalogSignature = getPoiCatalogSignature(poiCatalog);
-          } else {
-            nonMatchingCatalogNotice = "This JSON was sent, but it does not match the current POI catalog. Model uploads remain locked.";
-          }
-        } catch {
-          nonMatchingCatalogNotice = "This JSON was sent, but it could not be read as a POI catalog. Model uploads remain locked.";
-        }
-      }
-    }
-
     let attempt = attemptRef.current;
     if (attempt?.text !== messageText || attempt?.file !== file) {
       attempt = { ref: doc(messageCollection), text: messageText, file };
@@ -233,46 +220,16 @@ function LandmarkDiscussionThread({
     }
 
     const role = currentRole === "institution" ? "curator" : currentRole;
-    let messageSent = false;
     try {
-      if (!senderNameRef.current) {
-        const fallback = currentUser.displayName || currentUser.email?.split("@")[0] || "User";
-        try {
-          const profile = await getDoc(doc(db, "users", currentUser.uid));
-          senderNameRef.current = profile.data()?.name || fallback;
-        } catch {
-          // A missing profile must not prevent an authenticated user from sending.
-          senderNameRef.current = fallback;
-        }
-      }
-      const name = senderNameRef.current;
+      const name = await resolveSenderName();
       await sendLandmarkMessage(attempt, {
         sender: { id: currentUser.uid, name, role },
         folder: `collaboration-files/${institutionId}/${landmarkId}`,
         onProgress: setUploadPercent,
       });
-      messageSent = true;
-      if (poiCatalogSignature) {
-        await updateDoc(doc(db, "landmarks", landmarkId), {
-          poiCatalogHandoff: {
-            landmarkId,
-            signature: poiCatalogSignature,
-            messageId: attempt.ref.id,
-            attachmentName: file.name,
-            sentBy: currentUser.uid,
-            sentAt: serverTimestamp(),
-          },
-          updatedAt: serverTimestamp(),
-        });
-      }
       attemptRef.current = null;
       setText("");
       setFile(null);
-      setSendNotice(
-        poiCatalogSignature
-          ? "Current POI catalog shared. Model uploads are now available for this site."
-          : nonMatchingCatalogNotice,
-      );
       void writeAuditLog({
         actorId: currentUser.uid,
         actorName: name,
@@ -284,12 +241,7 @@ function LandmarkDiscussionThread({
       });
     } catch (error) {
       console.error("Unable to send landmark discussion message:", error);
-      setSendError(messageSent
-        ? getFirebaseErrorMessage(
-          error,
-          "Your message was sent, but the POI handoff could not be recorded. Retry sending the same file.",
-        )
-        : getFirebaseErrorMessage(error, "Unable to send your message. Your draft is still here. Try again."));
+      setSendError(getFirebaseErrorMessage(error, "Unable to send your message. Your draft is still here. Try again."));
     } finally {
       sendingRef.current = false;
       setSending(false);
@@ -320,11 +272,6 @@ function LandmarkDiscussionThread({
           {open ? "Close chat" : "Open chat"}
         </button>
       </div>
-      {poiCatalog && currentRole === "institution" && (
-        <p className={styles.muted}>
-          Attach the current exported POI JSON here. Model uploads stay locked until this catalog is shared.
-        </p>
-      )}
       <div id={regionId} hidden={!visible}>
         {visible && (
           <>
@@ -395,7 +342,6 @@ export default function LandmarkDiscussion({
   landmarkId,
   landmarkName,
   suspended = false,
-  poiCatalog = null,
 }) {
   const { currentRole, currentUser } = useAuth();
   if (!institutionId || !landmarkId || !currentUser ||
@@ -403,6 +349,6 @@ export default function LandmarkDiscussion({
 
   return <LandmarkDiscussionThread
     key={`${currentUser.uid}/${currentRole}/${institutionId}/${landmarkId}`}
-    {...{ institutionId, landmarkId, landmarkName, suspended, currentRole, currentUser, poiCatalog }}
+    {...{ institutionId, landmarkId, landmarkName, suspended, currentRole, currentUser }}
   />;
 }

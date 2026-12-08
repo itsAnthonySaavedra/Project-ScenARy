@@ -11,6 +11,35 @@ const formatDate = (value) => {
   return Number.isNaN(date.getTime()) ? "Unknown" : date.toLocaleString();
 };
 
+const roleLabels = {
+  superadmin: "Super System Admin",
+  admin: "System Admin",
+  institution: "Curator",
+  curator: "Curator",
+  institute: "Curator",
+  "3d-modeler": "Model Creator",
+};
+
+const getRoleLabel = (role) => roleLabels[String(role || "").trim().toLowerCase()] || "User";
+
+const withEmail = (label, email) => (email ? `${label} (${email})` : label);
+
+// Turns account status changes into a sentence, e.g.
+// "System Admin (jane@example.com) deactivated the Model Creator (modeler@example.com)".
+const describeLog = (log) => {
+  const metadata = log.metadata || {};
+  if (log.action === "user.deactivated" || log.action === "user.reactivated") {
+    const verb = log.action === "user.deactivated" ? "deactivated" : "reactivated";
+    const actor = withEmail(getRoleLabel(log.actorRole), log.actorEmail);
+    const target = withEmail(
+      metadata.role ? `the ${getRoleLabel(metadata.role)}` : "an account",
+      metadata.email,
+    );
+    return `${actor} ${verb} ${target}`;
+  }
+  return log.action || "-";
+};
+
 const ActivityLogs = () => {
   const [logs, setLogs] = useState([]);
   const [usersById, setUsersById] = useState({});
@@ -56,15 +85,18 @@ const ActivityLogs = () => {
     const metadata = JSON.stringify(log.metadata || {});
     const institutionId = log.institutionId || log.metadata?.institutionId || (log.entityType === "institution" ? log.entityId : "");
     const institutionMatches = selectedInstitutionId === "all" || institutionId === selectedInstitutionId;
-    return institutionMatches && `${log.action} ${log.entityType} ${log.actorName || usersById[log.actorId] || ""} ${log.actorId || ""} ${metadata}`
+    return institutionMatches && `${log.action} ${describeLog(log)} ${log.entityType} ${log.actorName || usersById[log.actorId] || ""} ${log.actorEmail || ""} ${log.actorId || ""} ${metadata}`
       .toLowerCase()
       .includes(searchTerm.toLowerCase());
   });
   const exportLogs = () => downloadCsv("scenary-activity-logs.csv", filteredLogs.map((log) => ({
     date: formatDate(log.createdAt),
     action: log.action || "",
+    description: describeLog(log),
+    reason: log.metadata?.reason || "",
     entity: log.entityType || "",
     actor: log.actorName || usersById[log.actorId] || "System",
+    actorEmail: log.actorEmail || "",
   })));
 
   return (
@@ -111,9 +143,19 @@ const ActivityLogs = () => {
               {filteredLogs.map((log) => (
                 <tr key={log.id}>
                   <td>{formatDate(log.createdAt)}</td>
-                  <td>{log.action || "-"}</td>
-                  <td>{log.entityType === "user" ? usersById[log.entityId] || "User" : log.entityType === "institution" ? institutions.find((item) => item.id === log.entityId)?.name || "Institution" : log.entityType || "-"}</td>
-                  <td>{log.actorName || usersById[log.actorId] || (log.actorId ? "Unknown user" : "System")}</td>
+                  <td>
+                    {describeLog(log)}
+                    {log.metadata?.reason && (
+                      <div style={{ color: "#fbbf24", fontSize: "0.85rem", marginTop: "0.25rem" }}>
+                        Reason: {log.metadata.reason}
+                      </div>
+                    )}
+                  </td>
+                  <td>{log.entityType === "user" ? usersById[log.entityId] || log.metadata?.name || "User" : log.entityType === "institution" ? institutions.find((item) => item.id === log.entityId)?.name || "Institution" : log.entityType || "-"}</td>
+                  <td>
+                    {log.actorName || usersById[log.actorId] || (log.actorId ? "Unknown user" : "System")}
+                    {log.actorEmail && <div style={{ color: "#999", fontSize: "0.85rem" }}>{log.actorEmail}</div>}
+                  </td>
                 </tr>
               ))}
             </tbody>

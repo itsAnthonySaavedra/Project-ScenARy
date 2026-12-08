@@ -172,3 +172,39 @@ test("does not accept an empty or out-of-range floor-plan position as a pin", ()
   assert.equal(result.checks.floorPlan, false);
   assert.equal(result.stepIndex, 3);
 });
+
+test("keeps a finished site set up while a System Admin has it on hold", () => {
+  const result = getLandmarkOnboardingStatus({
+    landmark: {
+      ...landmark,
+      status: "Unpublished",
+      isPublished: false,
+      deactivated: true,
+      statusBeforeHold: "Published",
+    },
+    contents,
+    pois: [poi],
+    floorPlan: { institutionId: "institution-a", landmarkId: "landmark-a" },
+  });
+
+  assert.equal(result.checks.published, true);
+  assert.equal(result.complete, true);
+});
+
+test("still asks to publish a site that was held before it was ever published", () => {
+  const result = getLandmarkOnboardingStatus({
+    landmark: {
+      ...landmark,
+      status: "Unpublished",
+      isPublished: false,
+      deactivated: true,
+      statusBeforeHold: "Unpublished",
+    },
+    contents,
+    pois: [poi],
+    floorPlan: { institutionId: "institution-a", landmarkId: "landmark-a" },
+  });
+
+  assert.equal(result.checks.published, false);
+  assert.equal(result.steps[result.stepIndex].key, "published");
+});

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import PropTypes from "prop-types";
 import {
   MapContainer,
   TileLayer,
@@ -10,7 +11,6 @@ import {
   collection,
   onSnapshot,
   addDoc,
-  deleteDoc,
   updateDoc,
   doc,
   serverTimestamp,
@@ -24,7 +24,10 @@ import { writeAuditLog } from "../../lib/auditLog";
 import PageHeader from "../../components/common/PageHeader";
 import Modal from "../../components/common/Modal";
 import commonStyles from "../../components/common/Common.module.css";
+import LandmarkHoldControls from "../../components/common/LandmarkHoldControls";
 import { buildGeneratedExperiences } from "../../lib/generatedExperiences";
+import { collectLandmarkAttachments, deleteLandmarkWithAttachments } from "../../lib/landmarkDeletion";
+import { MODEL_CONTENT_TYPE, normalizeContentType } from "../../lib/contentTypes";
 import { syncGeneratedInstitutionTour } from "../../lib/generatedTours";
 import { isInstitutionActive } from "../../lib/institutionStatus";
 import { getFirebaseErrorMessage } from "../../lib/firebaseErrorMessage";
@@ -65,11 +68,13 @@ const markerFieldLabelStyle = {
 
 const popupFieldLabelStyle = {
   display: "block",
-  marginTop: 8,
-  marginBottom: 2,
-  fontSize: "0.8rem",
-  fontWeight: 600,
-  color: "#6b7280",
+  marginTop: 10,
+  marginBottom: 4,
+  fontSize: "0.75rem",
+  fontWeight: 700,
+  letterSpacing: "0.04em",
+  textTransform: "uppercase",
+  color: "#855e2e",
 };
 
 const formatDistance = (meters) =>
@@ -83,14 +88,42 @@ const LandmarkDetailField = ({ id, label, value, savedValue, saving, onChange, o
       <label htmlFor={id} style={popupFieldLabelStyle}>
         {label}
       </label>
-      <div style={{ display: "flex", gap: 4 }}>
+      <div style={{ display: "flex", gap: 6 }}>
         <input
           id={id}
           value={value}
           onChange={(event) => onChange(event.target.value)}
-          style={{ minWidth: 0, flex: 1 }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && canSave) onSave(value);
+          }}
+          style={{
+            minWidth: 0,
+            flex: 1,
+            padding: "7px 10px",
+            fontSize: "0.95rem",
+            color: "#111827",
+            background: "#f9fafb",
+            border: "1px solid #d1d5db",
+            borderRadius: 6,
+            outlineColor: "#c19a4b",
+          }}
         />
-        <button type="button" disabled={!canSave} onClick={() => onSave(value)}>
+        <button
+          type="button"
+          disabled={!canSave}
+          onClick={() => onSave(value)}
+          style={{
+            padding: "7px 14px",
+            fontSize: "0.85rem",
+            fontWeight: 600,
+            borderRadius: 6,
+            border: "1px solid",
+            borderColor: canSave ? "#a17a2b" : "#e5e7eb",
+            background: canSave ? "#d4af37" : "#f3f4f6",
+            color: canSave ? "#1f1300" : "#9ca3af",
+            cursor: canSave ? "pointer" : "default",
+          }}
+        >
           {saving ? "Saving..." : "Save"}
         </button>
       </div>
@@ -120,6 +153,9 @@ const MapSystem = () => {
   const [pendingMove, setPendingMove] = useState(null);
   const [savingMove, setSavingMove] = useState(false);
   const [moveError, setMoveError] = useState("");
+  const [pendingDelete, setPendingDelete] = useState(null);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deletingLandmark, setDeletingLandmark] = useState(false);
   const [mapLoadErrors, setMapLoadErrors] = useState({ institutions: "", landmarks: "" });
 
   const [activeExperiences, setActiveExperiences] = useState({});
@@ -284,41 +320,108 @@ const MapSystem = () => {
     }
   };
 
-  const removeMarker = async (docId) => {
+  // Deleting a landmark lists everything stored for it first, then removes all of it for good.
+  const requestLandmarkDelete = async (marker) => {
+    const request = { marker, attachments: null, loading: true, error: "" };
+    setPendingDelete(request);
+    setDeleteConfirmText("");
     try {
-      const marker = markers.find((item) => item.id === docId);
-      await deleteDoc(doc(db, "landmarks", docId));
-      let warning = "";
-      try {
-        await writeAuditLog({
-          actorId: currentUser?.uid,
-          actorRole: currentRole,
-          action: "landmark.pin_removed",
-          entityType: "landmark",
-          entityId: docId,
-          metadata: {
-            institutionId: marker?.institutionId || null,
-            landmarkName: marker?.landmarkName || marker?.institutionName || "",
-          },
-          throwOnFailure: true,
-        });
-      } catch (auditError) {
-        console.error("Landmark pin was removed, but its activity record could not be written:", auditError);
-        warning = "The pin was removed, but its activity record could not be written.";
-      }
-      if (marker?.institutionId) {
-        try {
-          await syncGeneratedInstitutionTour(marker.institutionId);
-        } catch (tourError) {
-          console.error("Landmark deleted, but its generated tour could not be refreshed:", tourError);
-          warning = [warning, "The generated tour could not be refreshed."].filter(Boolean).join(" ");
-        }
-      }
-      if (warning) alert(warning);
+      const attachments = await collectLandmarkAttachments(marker);
+      setPendingDelete((current) =>
+        current?.marker.id === marker.id ? { ...current, attachments, loading: false } : current);
+    } catch (err) {
+      console.error("Unable to list what is attached to this landmark:", err);
+      setPendingDelete((current) =>
+        current?.marker.id === marker.id
+          ? {
+              ...current,
+              loading: false,
+              error: getFirebaseErrorMessage(err, "Unable to list what is attached to this landmark. Try again."),
+            }
+          : current);
+    }
+  };
+
+  const cancelLandmarkDelete = useCallback(() => {
+    if (deletingLandmark) return;
+    setPendingDelete(null);
+    setDeleteConfirmText("");
+  }, [deletingLandmark]);
+
+  const confirmLandmarkDelete = async () => {
+    const request = pendingDelete;
+    if (!request?.attachments) return;
+    const { marker, attachments } = request;
+    const landmarkTitle = marker.landmarkName || marker.institutionName || "";
+    if (deleteConfirmText.trim() !== landmarkTitle.trim()) return;
+
+    setDeletingLandmark(true);
+    setPendingDelete({ ...request, error: "" });
+    let failedFiles = [];
+    try {
+      failedFiles = await deleteLandmarkWithAttachments(marker, attachments);
     } catch (err) {
       console.error("Unable to delete landmark:", err);
-      alert(getFirebaseErrorMessage(err, "Unable to delete the landmark. Please try again."));
+      setPendingDelete({
+        ...request,
+        error: getFirebaseErrorMessage(
+          err,
+          "Unable to finish deleting this landmark. Some items may already be gone; delete it again to remove the rest.",
+        ),
+      });
+      setDeletingLandmark(false);
+      return;
     }
+
+    const warnings = [];
+    if (failedFiles.length) {
+      console.error("Landmark deleted, but these Storage files could not be removed:", failedFiles);
+      warnings.push(`${failedFiles.length} uploaded file(s) could not be removed from Storage.`);
+    }
+    try {
+      await writeAuditLog({
+        actorId: currentUser?.uid,
+        actorEmail: currentUser?.email || null,
+        actorRole: currentRole,
+        action: "landmark.deleted",
+        entityType: "landmark",
+        entityId: marker.id,
+        metadata: {
+          institutionId: marker.institutionId || null,
+          landmarkName: landmarkTitle,
+          address: marker.address || "",
+          deletedPoiCount: attachments.pois.length,
+          deletedContentCount: attachments.content.length,
+          deletedContentTitles: attachments.content.map((item) => item.title || "Untitled").slice(0, 50),
+          deletedFloorPlan: Boolean(attachments.floorPlan),
+          deletedMessageCount: attachments.messages.length,
+          deletedFileCount: attachments.storagePaths.length - failedFiles.length,
+          ...(failedFiles.length ? { filesNotDeleted: failedFiles } : {}),
+        },
+        throwOnFailure: true,
+      });
+    } catch (auditError) {
+      console.error("Landmark was deleted, but its activity record could not be written:", auditError);
+      warnings.push("Its activity record could not be written.");
+    }
+    if (marker.institutionId) {
+      try {
+        await syncGeneratedInstitutionTour(marker.institutionId);
+      } catch (tourError) {
+        console.error("Landmark deleted, but its generated tour could not be refreshed:", tourError);
+        warnings.push("The generated tour could not be refreshed.");
+      }
+    }
+
+    setActiveExperiences((current) => {
+      const next = { ...current };
+      delete next[marker.institutionId];
+      return next;
+    });
+    setDeletingLandmark(false);
+    setPendingDelete(null);
+    setDeleteConfirmText("");
+    if (warnings.length) alert(`The landmark was deleted. ${warnings.join(" ")}`);
   };
 
   const updateLandmarkDetail = async (marker, field, value) => {
@@ -634,22 +737,26 @@ const MapSystem = () => {
                     )}
                   </div>
 
+                  <LandmarkHoldControls landmark={marker} />
+
                   <button
                     type="button"
-                    onClick={() => removeMarker(marker.id)}
+                    onClick={() => requestLandmarkDelete(marker)}
                     style={{
                       cursor: "pointer",
-                      backgroundColor: "#ef4444",
-                      color: "white",
-                      border: "none",
-                      padding: "8px 12px",
+                      background: "transparent",
+                      color: "#b91c1c",
+                      border: "1px solid #fca5a5",
+                      padding: "6px 10px",
                       borderRadius: "4px",
                       width: "100%",
-                      fontSize: "1rem",
+                      fontSize: "0.85rem",
                       fontWeight: 600,
+                      marginTop: 8,
                     }}
                   >
-                    Delete Pin
+                    <i className="fa-solid fa-trash" style={{ marginRight: 6 }} aria-hidden="true" />
+                    Delete Landmark
                   </button>
                 </div>
               </Popup>
@@ -824,8 +931,142 @@ const MapSystem = () => {
           </>
         )}
       </Modal>
+
+      <Modal
+        isOpen={Boolean(pendingDelete)}
+        onClose={cancelLandmarkDelete}
+        title="Delete Landmark"
+        actions={
+          <>
+            <button
+              type="button"
+              className={commonStyles.btnCancel}
+              onClick={cancelLandmarkDelete}
+              disabled={deletingLandmark}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className={commonStyles.btnUpdate}
+              onClick={confirmLandmarkDelete}
+              disabled={
+                deletingLandmark ||
+                !pendingDelete?.attachments ||
+                deleteConfirmText.trim() !==
+                  (pendingDelete?.marker.landmarkName || pendingDelete?.marker.institutionName || "").trim()
+              }
+              style={{ background: "#b91c1c", borderColor: "#b91c1c", color: "#fff" }}
+            >
+              {deletingLandmark ? "Deleting..." : "Delete Forever"}
+            </button>
+          </>
+        }
+      >
+        {pendingDelete && (
+          <LandmarkDeleteSummary
+            request={pendingDelete}
+            confirmText={deleteConfirmText}
+            onConfirmTextChange={setDeleteConfirmText}
+            disabled={deletingLandmark}
+          />
+        )}
+      </Modal>
     </div>
   );
+};
+
+const deleteListStyle = { margin: "0.25rem 0 0", paddingInlineStart: "1.2rem", color: "#a8a29e", fontSize: "0.85rem" };
+
+const LandmarkDeleteSummary = ({ request, confirmText, onConfirmTextChange, disabled }) => {
+  const { marker, attachments, loading, error } = request;
+  const title = marker.landmarkName || marker.institutionName || "";
+  const vrModels = attachments?.content.filter((item) => normalizeContentType(item.type) === MODEL_CONTENT_TYPE) || [];
+  const otherContent = attachments?.content.filter((item) => normalizeContentType(item.type) !== MODEL_CONTENT_TYPE) || [];
+  const describeContent = (item) =>
+    `${item.title || "Untitled"} (${normalizeContentType(item.type) || item.type || "content"}${item.status ? `, ${item.status}` : ""})`;
+
+  return (
+    <div style={{ color: "#d6d3d1", lineHeight: 1.55 }}>
+      {error && (
+        <div role="alert" style={{ color: "#fca5a5", marginBottom: "1rem" }}>
+          {error}
+        </div>
+      )}
+      <p style={{ marginTop: 0 }}>
+        Permanently delete <strong style={{ color: "#fff" }}>{title}</strong>
+        {marker.address ? <> ({marker.address})</> : null} and everything below from the database?{" "}
+        <strong style={{ color: "#fca5a5" }}>This cannot be undone.</strong> To take a site down for now, use
+        Deactivate Site instead.
+      </p>
+
+      {loading ? (
+        <p>Checking what is attached to this landmark...</p>
+      ) : attachments ? (
+        <ul style={{ margin: "0 0 1rem", paddingInlineStart: "1.2rem" }}>
+          <li>
+            Points of interest: <strong>{attachments.pois.length}</strong>
+            {attachments.pois.length > 0 && (
+              <ul style={deleteListStyle}>
+                {attachments.pois.map((poi) => <li key={poi.id}>{poi.name || "Unnamed point"}</li>)}
+              </ul>
+            )}
+          </li>
+          <li>
+            Content items: <strong>{otherContent.length}</strong>
+            {otherContent.length > 0 && (
+              <ul style={deleteListStyle}>
+                {otherContent.map((item) => <li key={item.id}>{describeContent(item)}</li>)}
+              </ul>
+            )}
+          </li>
+          <li>
+            VR models: <strong>{vrModels.length}</strong>
+            {vrModels.length > 0 && (
+              <ul style={deleteListStyle}>
+                {vrModels.map((item) => <li key={item.id}>{describeContent(item)}</li>)}
+              </ul>
+            )}
+          </li>
+          <li>Floor plan: <strong>{attachments.floorPlan ? "1" : "none"}</strong></li>
+          <li>Curator and Model Creator discussion messages: <strong>{attachments.messages.length}</strong></li>
+          <li>Uploaded files (images, markers, models, attachments): <strong>{attachments.storagePaths.length}</strong></li>
+        </ul>
+      ) : null}
+
+      {attachments && (
+        <div>
+          <label htmlFor="landmark-delete-confirm" style={{ display: "block", marginBottom: 6 }}>
+            Type <strong style={{ color: "#fff" }}>{title}</strong> to confirm
+          </label>
+          <input
+            id="landmark-delete-confirm"
+            className={commonStyles.formControl}
+            value={confirmText}
+            onChange={(event) => onConfirmTextChange(event.target.value)}
+            disabled={disabled}
+            autoComplete="off"
+            autoFocus
+          />
+        </div>
+      )}
+      <p style={{ margin: "1rem 0 0", fontSize: "0.8rem", color: "#78716c" }}>
+        Activity logs and visitor analytics are kept as history.
+      </p>
+    </div>
+  );
+};
+
+LandmarkDeleteSummary.propTypes = {
+  request: PropTypes.shape({
+    marker: PropTypes.object.isRequired,
+    attachments: PropTypes.object,
+    loading: PropTypes.bool,
+    error: PropTypes.string,
+  }).isRequired,
+  confirmText: PropTypes.string.isRequired,
+  onConfirmTextChange: PropTypes.func.isRequired,
+  disabled: PropTypes.bool,
 };
 
 export default MapSystem;

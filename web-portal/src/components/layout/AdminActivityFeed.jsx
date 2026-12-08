@@ -13,6 +13,7 @@ const activityLabels = {
   "floorPlan.poi_placed": "Placed a point-of-interest pin",
   "floorPlan.poi_pin_removed": "Removed a point-of-interest pin",
   "landmark.updated": "Updated a landmark",
+  "landmark.hold_review_requested": "Marked a site on hold as ready for review",
   "landmark.poi_qr_generated": "Generated a landmark QR",
   "poi.created": "Added a point of interest",
   "poi.updated": "Updated a point of interest",

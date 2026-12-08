@@ -103,6 +103,7 @@ const InstituteContentManagement = () => {
   const [saveWarning, setSaveWarning] = useState("");
   const [approvalError, setApprovalError] = useState("");
   const [approvingContentId, setApprovingContentId] = useState("");
+  const [publishingContentId, setPublishingContentId] = useState("");
   const [modelReviewItem, setModelReviewItem] = useState(null);
   const [modelReviewDecision, setModelReviewDecision] = useState("");
   const [modelReviewFeedback, setModelReviewFeedback] = useState("");
@@ -307,32 +308,65 @@ const InstituteContentManagement = () => {
     setIsAddModalOpen(true);
   }, []);
 
-  const handleDuplicateClick = (item) => {
-    if (
-      isTourPackage(item) ||
-      normalizeContentType(item.type) === MODEL_CONTENT_TYPE ||
-      getContentScope(item) === "POI"
-    ) return;
-    const data = item.data || {};
-    const targetKey = `landmarks:${contentLandmarkId}`;
-    handleOpenCreateModal("Landmark", targetKey);
-    setFormTitle(`${item.title || "Untitled content"} (copy)`);
-    setFormScope("Landmark");
-    setFormTargetKey(targetKey);
-    setFormStatus("Awaiting Content");
-    setSelectedType(normalizeContentType(item.type || ""));
-    setFormInfoDesc(data.description || "");
-    setFormFacts(normalizeFunFacts(data));
-    setFormModelUrl(data.modelUrl || data.modelPath || "");
-    setFormModelSpawnPoint(normalizeModelSpawnPoint(data));
-    setModelSpawnPointEnabled(
-      data.spawnX !== undefined || data.SpawnZ !== undefined || Boolean(data.spawnPoint),
-    );
-    setFormCustomData(data.customData ? JSON.stringify(data.customData, null, 2) : "");
-    if (item.type === "Quiz") {
-      setQuizQuestions(normalizeQuizQuestions(data.quizzes));
-      setShuffleQuestions(data.shuffleQuestions === true);
-      setShuffleAnswers(data.shuffleAnswers === true);
+  // Information, Fun Facts and Quizzes can be published straight from the table once they pass
+  // the same quality checks as the edit form. VR models keep their own approval flow, and items a
+  // System Admin put on hold ("Deactivated") stay unpublished.
+  const canQuickPublish = (item) =>
+    !isTourPackage(item) &&
+    normalizeContentType(item.type) !== MODEL_CONTENT_TYPE &&
+    item.status !== "Published" &&
+    item.status !== "Deactivated" &&
+    Boolean(userInstitutionId) &&
+    item.institutionId === userInstitutionId.trim();
+
+  const handleQuickPublish = async (item) => {
+    if (!canQuickPublish(item) || publishingContentId) return;
+    setPublishingContentId(item.id);
+    setApprovalError("");
+    try {
+      const contentRef = doc(db, "content", item.id);
+      await runTransaction(db, async (transaction) => {
+        const snapshot = await transaction.get(contentRef);
+        if (!snapshot.exists()) throw new Error("This content item no longer exists.");
+        const current = { ...snapshot.data(), id: snapshot.id };
+        if (current.institutionId !== userInstitutionId.trim()) {
+          throw new Error("You can only publish content belonging to your own institution.");
+        }
+        if (current.status === "Deactivated") {
+          throw new Error("A System Admin put this item on hold. Only a System Admin can release it.");
+        }
+        if (current.status === "Published") return;
+        const issues = getContentQualityIssues(current);
+        if (issues.length > 0) {
+          throw new Error(`Fix this item before publishing: ${issues.join(" | ")}`);
+        }
+        transaction.update(contentRef, { status: "Published", updatedAt: serverTimestamp() });
+      });
+      try {
+        await writeAuditLog({
+          actorId: getAuth().currentUser?.uid,
+          actorRole: "institution",
+          action: "content.updated",
+          entityType: "content",
+          entityId: item.id,
+          metadata: {
+            title: item.title,
+            type: item.type,
+            scope: item.scope || item.contentScope || null,
+            status: "Published",
+            institutionId: userInstitutionId,
+          },
+          throwOnFailure: true,
+        });
+      } catch (auditError) {
+        console.error("Content published, but its audit record could not be written:", auditError);
+        setSaveWarning("Content was published, but its activity record could not be written.");
+      }
+    } catch (error) {
+      console.error("Unable to publish content:", error);
+      setApprovalError(getFirebaseErrorMessage(error, "Unable to publish this content item."));
+    } finally {
+      setPublishingContentId("");
     }
   };
 
@@ -1207,15 +1241,30 @@ const InstituteContentManagement = () => {
                           <i className="fa-solid fa-edit"></i>
                         </button>
                       )}
-                      {!isTourPackage(item) &&
-                        normalizeContentType(item.type) !== MODEL_CONTENT_TYPE &&
-                        getContentScope(item) !== "POI" && (
+                      {canQuickPublish(item) && (
                         <button
+                          type="button"
                           className={tableStyles.btnAction}
-                          onClick={() => handleDuplicateClick(item)}
-                          title="Duplicate content"
+                          onClick={() => handleQuickPublish(item)}
+                          disabled={!isContentReady(item) || Boolean(publishingContentId)}
+                          title={
+                            isContentReady(item)
+                              ? "Publish this item"
+                              : `Fix before publishing: ${getContentQualityIssues(item).join(", ")}`
+                          }
+                          style={{
+                            background: "rgba(74, 222, 128, 0.12)",
+                            borderColor: "rgba(74, 222, 128, 0.5)",
+                            color: "#4ade80",
+                            opacity: isContentReady(item) ? 1 : 0.5,
+                            cursor: isContentReady(item) ? "pointer" : "not-allowed",
+                          }}
                         >
-                          <i className="fa-solid fa-copy"></i>
+                          <i
+                            className={`fa-solid ${publishingContentId === item.id ? "fa-spinner fa-spin" : "fa-circle-check"}`}
+                            style={{ marginRight: 6 }}
+                          />
+                          {publishingContentId === item.id ? "Publishing…" : "Publish"}
                         </button>
                       )}
 

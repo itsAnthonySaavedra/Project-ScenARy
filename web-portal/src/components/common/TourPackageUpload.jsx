@@ -11,7 +11,6 @@ export default function TourPackageUpload({
   onSaved,
   allowedInstitutionId = null,
   allowedLandmarkId = null,
-  poiCatalogSignature = null,
   modelerUid = null,
   revisionSource = null,
 }) {
@@ -42,9 +41,6 @@ export default function TourPackageUpload({
       if (allowedLandmarkId && destination.landmark.id !== allowedLandmarkId) {
         throw new Error("Select the active site in the workspace before importing its tour ZIP.");
       }
-      if (poiCatalogSignature && destination.landmark.poiCatalogHandoff?.signature !== poiCatalogSignature) {
-        throw new Error("The POI catalog changed. Ask the Curator to share the current catalog before importing this tour.");
-      }
       const sourceLandmarkId = revisionSource?.data?.landmarkId || revisionSource?.targetId;
       if (revisionSource && (destination.landmark.id !== sourceLandmarkId ||
         destination.institutionId !== revisionSource.institutionId)) {
@@ -73,7 +69,6 @@ export default function TourPackageUpload({
         modelerUid,
         allowedInstitutionId,
         revisionOf: revisionSource?.id || null,
-        poiCatalogSignature,
       });
       onSaved(saved);
     } catch (failure) {

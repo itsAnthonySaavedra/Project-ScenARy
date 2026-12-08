@@ -19,8 +19,6 @@ import { createDefaultModelSpawnPoint, normalizeModelSpawnPoint, serializeModelS
 import {
   createPoiCatalog,
   downloadPoiCatalog,
-  getPoiCatalogSignature,
-  hasCompletePoiCatalogCoverage,
 } from "../../lib/poiCatalog.js";
 import { createPlacedTour, inspectTourModel } from "../../lib/tourPackage.js";
 import { savePlainModelDraft, saveTourDraft } from "../../lib/tourPackageStore.js";
@@ -44,15 +42,6 @@ const hasReadyARForLandmark = (landmark, pois, contentItems) => {
     { ...landmark, contentIds: [...contentIds] },
     contentItems,
   );
-};
-
-const getAssignedInstitutionIds = (profileData) => {
-  if (!profileData) return [];
-  const list = Array.isArray(profileData.institutionIds)
-    ? profileData.institutionIds.map((id) => String(id).trim()).filter(Boolean)
-    : [];
-  const single = profileData.institutionId ? [String(profileData.institutionId).trim()] : [];
-  return [...new Set([...list, ...single])];
 };
 
 const getSafeAssetUrl = (value) => {
@@ -106,55 +95,36 @@ const ModelerWorkspace = () => {
     if (filePreviewUrl) URL.revokeObjectURL(filePreviewUrl);
   }, [filePreviewUrl]);
 
-  // Load institutions assigned to this Model Creator
+  // The system has a single Model Creator who works with every active institution,
+  // so list them all live instead of only the institutions saved on the account.
   useEffect(() => {
     if (!currentUser) {
       setLoading(false);
       return undefined;
     }
-    let disposed = false;
 
-    const loadProfile = async () => {
-      setLoading(true);
-      setError("");
-      try {
-        const profile = await getDoc(doc(db, "users", currentUser.uid));
-        if (disposed) return;
-        const ids = getAssignedInstitutionIds(profile.data());
-        if (!profile.exists() || ids.length === 0) {
-          setError("Your Model Creator account must be assigned to at least one institution.");
-          setAssignedInstitutions([]);
-          setInstitutionId("");
-          setLoading(false);
-          return;
-        }
-
-        const institutionDocs = await Promise.all(
-          ids.map(async (id) => {
-            const snap = await getDoc(doc(db, "institutions", id));
-            return {
-              id,
-              name: snap.exists() ? snap.data()?.name || "Assigned institution" : "Assigned institution",
-            };
-          }),
-        );
-        if (disposed) return;
+    setLoading(true);
+    setError("");
+    return onSnapshot(
+      collection(db, "institutions"),
+      (snapshot) => {
+        const institutionDocs = snapshot.docs
+          .filter((item) => item.data()?.isActive !== false)
+          .map((item) => ({ id: item.id, name: item.data()?.name || "Unnamed institution" }))
+          .sort((a, b) => a.name.localeCompare(b.name));
+        const ids = institutionDocs.map((inst) => inst.id);
 
         setAssignedInstitutions(institutionDocs);
-        setInstitutionId((prev) => (ids.includes(prev) ? prev : ids[0]));
+        setInstitutionId((prev) => (ids.includes(prev) ? prev : ids[0] || ""));
+        setError(institutionDocs.length ? "" : "There are no active institutions yet.");
         setLoading(false);
-      } catch (profileError) {
-        if (disposed) return;
-        console.error("Unable to load Model Creator workspace profile:", profileError);
-        setError(getFirebaseErrorMessage(profileError, "Unable to load your Model Creator workspace."));
+      },
+      (institutionsError) => {
+        console.error("Unable to load institutions for the Model Creator workspace:", institutionsError);
+        setError(getFirebaseErrorMessage(institutionsError, "Unable to load your Model Creator workspace."));
         setLoading(false);
-      }
-    };
-
-    loadProfile();
-    return () => {
-      disposed = true;
-    };
+      },
+    );
   }, [currentUser]);
 
   // Subscribe to selected institution's data
@@ -268,7 +238,7 @@ const ModelerWorkspace = () => {
   }, [institutionId, selectedLandmarkId]);
 
   const activeInstitutionName =
-    assignedInstitutions.find((inst) => inst.id === institutionId)?.name || "Assigned institution";
+    assignedInstitutions.find((inst) => inst.id === institutionId)?.name || "No institution selected";
 
   const selectedLandmark = landmarks.find((item) => item.id === selectedLandmarkId && item.institutionId === institutionId);
   const previewTarget = previewContent?.targetId;
@@ -303,15 +273,6 @@ const ModelerWorkspace = () => {
   const poiCatalog = useMemo(
     () => createPoiCatalog(institutionId, selectedLandmark, pois, contents, { includeDrafts: true }),
     [contents, institutionId, pois, selectedLandmark],
-  );
-  const hasCompletePoiCatalog = hasCompletePoiCatalogCoverage(
-    poiCatalog,
-    pois.filter((poi) => poi.institutionId === institutionId),
-    selectedLandmark?.id,
-  );
-  const expectedPoiCatalogSignature = getPoiCatalogSignature(poiCatalog);
-  const hasPoiCatalogHandoff = Boolean(
-    hasCompletePoiCatalog && expectedPoiCatalogSignature,
   );
 
   const handleDownloadPoiCatalog = () => {
@@ -507,10 +468,6 @@ const ModelerWorkspace = () => {
       setFormError("Choose an institution and site before uploading a model.");
       return;
     }
-    if (!hasPoiCatalogHandoff) {
-      setFormError("The Curator must finish and link exportable content for every POI on this site before uploading.");
-      return;
-    }
     if (!hasAR) {
       setFormError("Ask the Curator to add complete AR content to this site before submitting.");
       return;
@@ -546,7 +503,6 @@ const ModelerWorkspace = () => {
           modelerUid: currentUser.uid,
           allowedInstitutionId: institutionId,
           revisionOf: revisionSource?.id || null,
-          poiCatalogSignature: expectedPoiCatalogSignature,
         });
         await reportSavedTour(saved);
         resetModel();
@@ -564,7 +520,6 @@ const ModelerWorkspace = () => {
         modelerUid: currentUser.uid,
         onProgress: setUploadProgress,
         revisionOf: revisionSource?.id || null,
-        poiCatalogSignature: expectedPoiCatalogSignature,
       });
       let auditWarning = false;
       try {
@@ -658,7 +613,7 @@ const ModelerWorkspace = () => {
       {assignedInstitutions.length > 0 && (
         <div style={{ marginTop: 14, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <label htmlFor="modeler-institution-select" style={{ color: "#f3d16f", fontWeight: 600 }}>
-            Institution ({assignedInstitutions.length} assigned):
+            Institution ({assignedInstitutions.length} active):
           </label>
           <select
             id="modeler-institution-select"
@@ -789,11 +744,6 @@ const ModelerWorkspace = () => {
               ? "Complete AR references are available for this site."
               : "Ask the Curator to add complete AR content to this site before submitting a VR model."}
           </p>
-          {!hasPoiCatalogHandoff && (
-            <p role="status" style={{ color: "#fbbf24" }}>
-              The Curator must finish and link exportable content for every POI before model uploads are available.
-            </p>
-          )}
           {hasPublishedModel && (
             <p role="status" style={{ color: "#f3d16f" }}>
               A published model is already live. Submitting a revision will not replace it until Curator approval.
@@ -921,7 +871,7 @@ const ModelerWorkspace = () => {
             )}
             <button
               type="submit"
-              disabled={saving || checkingModel || !hasAR || !hasPoiCatalogHandoff || hasUnavailableStop || !previewConfirmed ||
+              disabled={saving || checkingModel || !hasAR || hasUnavailableStop || !previewConfirmed ||
                 (needsTourSpawn && stops.length > 0) || (spawnPointEnabled && !spawnPoint.positionChosen) ||
                 (!stops.length && hasPendingModelDraft)}
               style={{
@@ -951,7 +901,7 @@ const ModelerWorkspace = () => {
             <button
               type="button"
               onClick={() => setIsTourUploadOpen(true)}
-              disabled={!institutionId || !hasPoiCatalogHandoff || saving}
+              disabled={!institutionId || saving}
               style={{
                 width: "100%",
                 border: "1px solid #645326",
@@ -960,7 +910,7 @@ const ModelerWorkspace = () => {
                 borderColor: hasPendingModelDraft ? "#645326" : "#34312a",
                 borderRadius: 8,
                 padding: "10px 14px",
-                cursor: institutionId && hasPoiCatalogHandoff && !saving ? "pointer" : "not-allowed",
+                cursor: institutionId && !saving ? "pointer" : "not-allowed",
               }}
             >
               Import tour ZIP
@@ -1086,10 +1036,7 @@ const ModelerWorkspace = () => {
                         borderRadius: 7,
                         padding: "8px 12px",
                       }}
-                      disabled={!hasPoiCatalogHandoff}
-                      title={!hasPoiCatalogHandoff
-                        ? "The Curator must finish and link exportable content for every POI first."
-                        : "Upload a replacement model for Curator review."}
+                      title="Upload a replacement model for Curator review."
                     >
                       {item.revisionRequestedAt ? "Start requested revision" : "Start revision"}
                     </button>
@@ -1136,7 +1083,6 @@ const ModelerWorkspace = () => {
           institutions={assignedInstitutions}
           allowedInstitutionId={institutionId}
           allowedLandmarkId={selectedLandmark?.id || null}
-          poiCatalogSignature={expectedPoiCatalogSignature}
           modelerUid={currentUser?.uid || null}
           revisionSource={revisionSource}
           onClose={() => setIsTourUploadOpen(false)}

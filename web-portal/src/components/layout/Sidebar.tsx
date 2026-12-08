@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import styles from "./Layout.module.css";
+import pickerStyles from "./ActiveSitePicker.module.css";
+import { isLandmarkOnHold, isLandmarkPublished } from "../../lib/landmarkHold";
 import { doc, getDoc } from "firebase/firestore";
 import { db } from "../../lib/firebase";
 import { useActiveLandmark } from "../../context/ActiveLandmarkContext";
@@ -18,6 +20,14 @@ const ALLOWED_LOCKED_INSTITUTION_PATHS = new Set([
   "/institution/floor-plan",
 ]);
 
+type PickerSite = { id: string; landmarkName?: string; institutionName?: string; [key: string]: unknown };
+type SiteBadge = { label: string; tone: "published" | "setup" | "hold" | "draft" };
+
+const getSiteName = (site: PickerSite | undefined) =>
+  site?.landmarkName || site?.institutionName || site?.id || "";
+
+// A custom listbox instead of a native <select>, so the open list matches the dark theme
+// and each site can show where it stands (published, on hold, or which setup step it is on).
 const ActiveLandmarkPicker: React.FC = () => {
   const {
     activeLandmarkId,
@@ -26,51 +36,167 @@ const ActiveLandmarkPicker: React.FC = () => {
     loading,
     setActiveLandmarkId,
   } = useActiveLandmark();
-  const { blocked, error: setupError, loading: setupLoading } = useCuratorSetup();
-  const activeLandmark = landmarks.find((landmark) => landmark.id === activeLandmarkId);
+  const { blocked, error: setupError, loading: setupLoading, progress } = useCuratorSetup();
+  const sites = landmarks as PickerSite[];
+  const activeSite = sites.find((site) => site.id === activeLandmarkId);
+  const disabled = loading || setupLoading || blocked || Boolean(error || setupError);
+  const canSwitch = sites.length > 1;
+
+  const [open, setOpen] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  const getBadge = (site: PickerSite): SiteBadge => {
+    if (isLandmarkOnHold(site)) return { label: "On hold", tone: "hold" };
+    const siteProgress = setupLoading
+      ? null
+      : (progress as Array<{ landmark: PickerSite; complete: boolean; stepIndex: number; steps: unknown[] }>)
+          .find((item) => item.landmark.id === site.id);
+    if (siteProgress && !siteProgress.complete) {
+      return { label: `Setup ${siteProgress.stepIndex + 1} of ${siteProgress.steps.length}`, tone: "setup" };
+    }
+    return isLandmarkPublished(site)
+      ? { label: "Published", tone: "published" }
+      : { label: "Unpublished", tone: "draft" };
+  };
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOnOutsidePointer);
+    listRef.current?.focus();
+    return () => document.removeEventListener("pointerdown", closeOnOutsidePointer);
+  }, [open]);
+
+  useEffect(() => {
+    if (open) document.getElementById(`active-site-option-${highlightedIndex}`)?.scrollIntoView({ block: "nearest" });
+  }, [highlightedIndex, open]);
+
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
+
+  const openMenu = () => {
+    if (disabled || !canSwitch) return;
+    setHighlightedIndex(Math.max(0, sites.findIndex((site) => site.id === activeLandmarkId)));
+    setOpen(true);
+  };
+
+  const closeMenu = (returnFocus = true) => {
+    setOpen(false);
+    if (returnFocus) triggerRef.current?.focus();
+  };
+
+  const chooseSite = (index: number) => {
+    const site = sites[index];
+    if (site && site.id !== activeLandmarkId) setActiveLandmarkId(site.id);
+    closeMenu();
+  };
+
+  const handleTriggerKeyDown = (event: React.KeyboardEvent) => {
+    if (["ArrowDown", "ArrowUp", "Enter", " "].includes(event.key)) {
+      event.preventDefault();
+      openMenu();
+    }
+  };
+
+  const handleListKeyDown = (event: React.KeyboardEvent) => {
+    const lastIndex = sites.length - 1;
+    const moves: Record<string, () => number> = {
+      ArrowDown: () => Math.min(lastIndex, highlightedIndex + 1),
+      ArrowUp: () => Math.max(0, highlightedIndex - 1),
+      Home: () => 0,
+      End: () => lastIndex,
+    };
+    if (moves[event.key]) {
+      event.preventDefault();
+      setHighlightedIndex(moves[event.key]());
+    } else if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      chooseSite(highlightedIndex);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      closeMenu();
+    } else if (event.key === "Tab") {
+      closeMenu(false);
+    }
+  };
+
+  const activeBadge = activeSite ? getBadge(activeSite) : null;
 
   return (
-    <div style={{ padding: "0.75rem 1rem 1rem" }}>
-      <label
-        htmlFor="active-landmark-picker"
-        style={{
-          display: "block",
-          marginBottom: "0.4rem",
-          color: "var(--color-text-muted)",
-          fontSize: "0.75rem",
-          fontWeight: 700,
-          textTransform: "uppercase",
-        }}
+    <div className={pickerStyles.root} ref={rootRef}>
+      <span id="active-site-label" className={pickerStyles.label}>Active site</span>
+      <button
+        ref={triggerRef}
+        type="button"
+        id="active-site-trigger"
+        className={`${pickerStyles.trigger} ${open ? pickerStyles.triggerOpen : ""} ${canSwitch ? "" : pickerStyles.static}`}
+        aria-haspopup={canSwitch ? "listbox" : undefined}
+        aria-expanded={canSwitch ? open : undefined}
+        aria-labelledby="active-site-label active-site-trigger"
+        disabled={disabled && canSwitch}
+        onClick={() => (open ? closeMenu() : openMenu())}
+        onKeyDown={handleTriggerKeyDown}
       >
-        Active site
-      </label>
-      {landmarks.length > 1 ? (
-        <select
-          id="active-landmark-picker"
-          value={activeLandmarkId}
-          disabled={loading || setupLoading || blocked || Boolean(error || setupError)}
-          onChange={(event) => setActiveLandmarkId(event.target.value)}
-          style={{
-            width: "100%",
-            padding: "0.6rem",
-            borderRadius: 8,
-            color: "var(--color-text)",
-            background: "var(--color-surface)",
-            border: "1px solid var(--color-border)",
-          }}
+        <span className={pickerStyles.text}>
+          <span className={pickerStyles.name}>{activeSite ? getSiteName(activeSite) : "Loading…"}</span>
+          {activeBadge && (
+            <span className={`${pickerStyles.badge} ${pickerStyles[activeBadge.tone]}`}>{activeBadge.label}</span>
+          )}
+        </span>
+        {canSwitch && (
+          <i
+            className={`fa-solid fa-chevron-down ${pickerStyles.chevron} ${open ? pickerStyles.chevronOpen : ""}`}
+            aria-hidden="true"
+          />
+        )}
+      </button>
+
+      {open && (
+        <ul
+          ref={listRef}
+          className={pickerStyles.menu}
+          role="listbox"
+          tabIndex={-1}
+          aria-labelledby="active-site-label"
+          aria-activedescendant={`active-site-option-${highlightedIndex}`}
+          onKeyDown={handleListKeyDown}
         >
-          {landmarks.map((landmark) => (
-            <option key={landmark.id} value={landmark.id}>
-              {landmark.landmarkName || landmark.institutionName || landmark.id}
-            </option>
-          ))}
-        </select>
-      ) : (
-        <div style={{ color: "var(--color-text)", fontWeight: 600 }}>
-          {activeLandmark?.landmarkName || activeLandmark?.institutionName || "Loading…"}
-        </div>
+          {sites.map((site, index) => {
+            const selected = site.id === activeLandmarkId;
+            const badge = getBadge(site);
+            return (
+              <li
+                key={site.id}
+                id={`active-site-option-${index}`}
+                role="option"
+                aria-selected={selected}
+                className={[
+                  pickerStyles.option,
+                  index === highlightedIndex ? pickerStyles.optionHighlighted : "",
+                  selected ? pickerStyles.optionSelected : "",
+                ].join(" ")}
+                onMouseEnter={() => setHighlightedIndex(index)}
+                onClick={() => chooseSite(index)}
+              >
+                <span className={pickerStyles.check} aria-hidden="true">
+                  {selected && <i className="fa-solid fa-check" />}
+                </span>
+                <span className={pickerStyles.text}>
+                  <span className={pickerStyles.name} title={getSiteName(site)}>{getSiteName(site)}</span>
+                  <span className={`${pickerStyles.badge} ${pickerStyles[badge.tone]}`}>{badge.label}</span>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
       )}
-      {error && <small role="alert" style={{ color: "#f87171" }}>{error}</small>}
+      {error && <small role="alert" className={pickerStyles.error}>{error}</small>}
     </div>
   );
 };
@@ -100,29 +226,31 @@ const InstitutionSidebarNavigation: React.FC<{ links: Array<{ path: string; icon
           isPoiContentSupport ||
           ALLOWED_LOCKED_INSTITUTION_PATHS.has(link.path);
 
-        if (!isAllowedDuringSetup) {
-          return (
-            <span
-              key={link.path}
-              className={styles.navItem}
-              aria-disabled="true"
-              title="Complete the current required setup step to continue."
-            >
-              <i className={`fa-solid ${link.icon}`}></i>
-              <span>{link.label}</span>
-            </span>
-          );
-        }
+        // Pages a curator can't use yet (Dashboard, Analytics, Profile) stay hidden until
+        // every site's setup is finished, so the menu only shows what setup needs.
+        if (!isAllowedDuringSetup) return null;
 
         const isActive = location.pathname === link.path;
+        // During setup, a pulsing "!" marks the page where the next required step is done.
+        const showSetupHint = locked && !loading && !error && isCurrentStep;
+        const siteName =
+          lockedLandmarkProgress?.landmark?.landmarkName || lockedLandmarkProgress?.landmark?.institutionName || "this site";
+        const hintText = showSetupHint ? `Next setup step for ${siteName}: ${currentStep?.title}` : undefined;
         return (
           <NavLink
             key={link.path}
             to={link.path}
             className={`${styles.navItem} ${isActive ? styles.navItemActive : ""}`}
+            title={hintText}
           >
             <i className={`fa-solid ${link.icon}`}></i>
             <span>{link.label}</span>
+            {showSetupHint && (
+              <>
+                <span className={styles.setupHint} aria-hidden="true">!</span>
+                <span className={styles.visuallyHidden}>({hintText})</span>
+              </>
+            )}
           </NavLink>
         );
       })}
@@ -141,6 +269,7 @@ const Sidebar: React.FC<SidebarProps> = ({ role: initialRole }) => {
     initialRole || "admin",
   );
   const [displayName, setDisplayName] = useState("Loading...");
+  const [institutionName, setInstitutionName] = useState("");
 
   // Fetch user info from Firestore if logged in
   useEffect(() => {
@@ -154,17 +283,30 @@ const Sidebar: React.FC<SidebarProps> = ({ role: initialRole }) => {
         if (snap.exists()) {
           const data = snap.data();
           const userRole = String(data.role || "").toLowerCase();
-          setRole(
+          const nextRole =
             userRole === "superadmin"
               ? "superadmin"
               : userRole === "admin"
                 ? "admin"
                 : userRole === "3d-modeler"
                   ? "3d-modeler"
-                  : "institution",
-          );
+                  : "institution";
+          setRole(nextRole);
 
           setDisplayName(data.name || "User");
+
+          // Curators belong to one institution; show its name under theirs.
+          const institutionId = String(data.institutionId || "").trim();
+          if (nextRole === "institution" && institutionId) {
+            try {
+              const institution = await getDoc(doc(db, "institutions", institutionId));
+              setInstitutionName(institution.exists() ? String(institution.data().name || "") : "");
+            } catch (institutionError) {
+              console.error("Unable to load the curator's institution name:", institutionError);
+            }
+          } else {
+            setInstitutionName("");
+          }
         }
       } catch (err) {
         console.error("Error fetching user info:", err);
@@ -232,6 +374,14 @@ const Sidebar: React.FC<SidebarProps> = ({ role: initialRole }) => {
         </div>
         <div className={styles.userInfoCompact}>
           <h4>{displayName}</h4>
+          {institutionName && (
+            <span
+              className={styles.userInstitution}
+              title={institutionName}
+            >
+              {institutionName}
+            </span>
+          )}
           <span
             style={{ fontSize: "0.8rem", color: "var(--color-text-muted)" }}
           >
