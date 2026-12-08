@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   MapContainer,
   TileLayer,
@@ -22,6 +22,8 @@ import { db } from "../../lib/firebase";
 import { useAuth } from "../../context/AuthContext";
 import { writeAuditLog } from "../../lib/auditLog";
 import PageHeader from "../../components/common/PageHeader";
+import Modal from "../../components/common/Modal";
+import commonStyles from "../../components/common/Common.module.css";
 import { buildGeneratedExperiences } from "../../lib/generatedExperiences";
 import { syncGeneratedInstitutionTour } from "../../lib/generatedTours";
 import { isInstitutionActive } from "../../lib/institutionStatus";
@@ -47,6 +49,13 @@ const cebuBounds = [
   [11.35, 124.1],
 ];
 
+const markerFieldLabelStyle = {
+  color: "#d4af37",
+  fontSize: "0.8rem",
+  display: "block",
+  marginBottom: "4px",
+};
+
 const hasValidCoords = (item) =>
   typeof item?.lat === "number" &&
   Number.isFinite(item.lat) &&
@@ -61,7 +70,7 @@ const MapSystem = () => {
   const [tempCoords, setTempCoords] = useState(null);
   const [landmarkName, setLandmarkName] = useState("");
   const [address, setAddress] = useState("");
-  const [savingMarker, setSavingMarker] = useState(false);
+  const [savingInstitutionId, setSavingInstitutionId] = useState(null);
   const [markerFormError, setMarkerFormError] = useState("");
   const [landmarkNameDrafts, setLandmarkNameDrafts] = useState({});
   const [mapLoadErrors, setMapLoadErrors] = useState({ institutions: "", landmarks: "" });
@@ -69,12 +78,16 @@ const MapSystem = () => {
   const [activeExperiences, setActiveExperiences] = useState({});
   const [loadingExperiences, setLoadingExperiences] = useState({});
   const [experienceErrors, setExperienceErrors] = useState({});
+  const activeInstitutions = institutions.filter(isInstitutionActive);
   const activeInstitutionIds = new Set(
-    institutions.filter(isInstitutionActive).map((institution) => institution.id),
+    activeInstitutions.map((institution) => institution.id),
   );
   const activeMarkers = markers.filter(
     (marker) => activeInstitutionIds.has(marker.institutionId) && hasValidCoords(marker),
   );
+  const savingMarker = savingInstitutionId !== null;
+  const hasMarkerDetails = Boolean(landmarkName.trim() && address.trim());
+  const canSaveMarker = hasMarkerDetails && !savingMarker;
 
   useEffect(() => {
     const unsubInst = onSnapshot(
@@ -154,6 +167,14 @@ const MapSystem = () => {
     }
   };
 
+  const closeMarkerModal = useCallback(() => {
+    setIsModalOpen(false);
+    setTempCoords(null);
+    setLandmarkName("");
+    setAddress("");
+    setMarkerFormError("");
+  }, []);
+
   const confirmAddMarker = async (instId, instName) => {
     if (!tempCoords || !landmarkName.trim() || !address.trim()) {
       setMarkerFormError("Choose a map location and enter a landmark title and address.");
@@ -161,7 +182,7 @@ const MapSystem = () => {
     }
     const trimmedLandmarkName = landmarkName.trim();
     const trimmedAddress = address.trim();
-    setSavingMarker(true);
+    setSavingInstitutionId(instId);
     setMarkerFormError("");
     let warning = "";
     try {
@@ -204,11 +225,7 @@ const MapSystem = () => {
         console.error("Landmark saved, but its generated tour could not be refreshed:", tourError);
         warning = [warning, "The generated tour could not be refreshed."].filter(Boolean).join(" ");
       }
-      setIsModalOpen(false);
-      setTempCoords(null);
-      setLandmarkName("");
-      setAddress("");
-      setMarkerFormError("");
+      closeMarkerModal();
       if (warning) alert(warning);
     } catch (err) {
       console.error("Error saving marker:", err);
@@ -216,7 +233,7 @@ const MapSystem = () => {
         getFirebaseErrorMessage(err, "Unable to save the landmark. Check your connection and permissions."),
       );
     } finally {
-      setSavingMarker(false);
+      setSavingInstitutionId(null);
     }
   };
 
@@ -298,10 +315,7 @@ const MapSystem = () => {
         title="Map System"
         description="Place and maintain landmark map pins, then inspect published experiences."
       />
-      <div
-        className="chart-card full-width"
-        style={{ position: "relative", height: "750px", overflow: "hidden" }}
-      >
+      <div className="chart-card full-width">
         <div
           style={{
             display: "flex",
@@ -499,99 +513,78 @@ const MapSystem = () => {
             </Marker>
           ))}
         </MapContainer>
+      </div>
 
-        {/* INSTITUTION SELECTION MODAL */}
-        {isModalOpen && (
-          <div
-            style={{
-              position: "absolute",
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              backgroundColor: "rgba(0,0,0,0.8)",
-              zIndex: 1000,
-              display: "flex",
-              justifyContent: "center",
-              alignItems: "center",
-            }}
-          >
-            <div
-              style={{
-                backgroundColor: "#1a1a1a",
-                padding: "2rem",
-                borderRadius: "8px",
-                border: "1px solid #d4af37",
-                width: "min(92vw, 460px)",
-                maxHeight: "calc(100vh - 32px)",
-                overflowY: "auto",
-                boxSizing: "border-box",
-                textAlign: "left",
-              }}
-            >
-              <h4 style={{ color: "#d4af37", marginTop: 0 }}>Create Landmark</h4>
-              {markerFormError && (
-                <div role="alert" style={{ color: "#fca5a5", marginBottom: "1rem" }}>
-                  {markerFormError}
-                </div>
+      <Modal
+        isOpen={isModalOpen}
+        onClose={closeMarkerModal}
+        title="Create Landmark"
+        actions={
+          <button type="button" className={commonStyles.btnCancel} onClick={closeMarkerModal}>
+            Cancel
+          </button>
+        }
+      >
+        {markerFormError && (
+          <div role="alert" style={{ color: "#fca5a5", marginBottom: "1rem" }}>
+            {markerFormError}
+          </div>
+        )}
+        <p style={{ fontSize: "0.85rem", lineHeight: 1.55, color: "#a8a29e", margin: "0 0 1.25rem" }}>
+          Clicked coordinates:{" "}
+          <strong style={{ color: "#e7e5e4" }}>
+            {tempCoords?.lat.toFixed(5)}, {tempCoords?.lng.toFixed(5)}
+          </strong>
+          . Enter the landmark title and address, then select the owning institution to save it. The curator adds the site description, picture, and day-pass details in Site Details.
+        </p>
+
+        <div style={{ marginBottom: "1.2rem" }}>
+          <label htmlFor="new-landmark-title" style={markerFieldLabelStyle}>
+            Landmark title:
+          </label>
+          <input
+            id="new-landmark-title"
+            className={commonStyles.formControl}
+            value={landmarkName}
+            onChange={(event) => setLandmarkName(event.target.value)}
+            placeholder="e.g. Main Gallery"
+            required
+            autoFocus
+          />
+        </div>
+
+        <div style={{ marginBottom: "1.2rem" }}>
+          <label htmlFor="new-landmark-address" style={markerFieldLabelStyle}>
+            Address or location:
+          </label>
+          <input
+            id="new-landmark-address"
+            className={commonStyles.formControl}
+            value={address}
+            onChange={(event) => setAddress(event.target.value)}
+            placeholder="e.g. 123 Main Street, Cebu City"
+            required
+          />
+        </div>
+
+        <div>
+          <span id="new-landmark-institution-label" style={markerFieldLabelStyle}>
+            Owning institution (click one to save):
+          </span>
+          {activeInstitutions.length === 0 ? (
+            <p style={{ margin: 0, color: "#a8a29e", fontSize: "0.85rem" }}>
+              No active institutions are available. Register or reactivate an institution before adding a landmark.
+            </p>
+          ) : (
+            <>
+              {!hasMarkerDetails && (
+                <p style={{ margin: "0 0 0.6rem", color: "#a8a29e", fontSize: "0.8rem" }}>
+                  Enter a landmark title and address to enable these buttons.
+                </p>
               )}
-              <p
-                style={{
-                  fontSize: "0.85rem",
-                  color: "#a8a29e",
-                  marginBottom: "1rem",
-                }}
-              >
-                Clicked coordinates: <strong>{tempCoords?.lat.toFixed(5)}, {tempCoords?.lng.toFixed(5)}</strong>. Enter the landmark title and address, then select the owning institution to save it. The curator adds the site description, picture, and day-pass details in Site Details.
-              </p>
-
-              <div style={{ marginBottom: "1.2rem", textAlign: "left" }}>
-                <label
-                  style={{ color: "#d4af37", fontSize: "0.8rem", display: "block", marginBottom: "4px" }}
-                >
-                  Landmark title:
-                </label>
-                <input
-                  value={landmarkName}
-                  onChange={(e) => setLandmarkName(e.target.value)}
-                  placeholder="e.g. Main Gallery"
-                  required
-                  style={{
-                    width: "100%",
-                    padding: "8px",
-                    backgroundColor: "#262626",
-                    color: "white",
-                    border: "1px solid #404040",
-                    borderRadius: "4px",
-                    boxSizing: "border-box",
-                  }}
-                />
-              </div>
-
-              <div style={{ marginBottom: "1.2rem", textAlign: "left" }}>
-                <label
-                  style={{ color: "#d4af37", fontSize: "0.8rem", display: "block", marginBottom: "4px" }}
-                >
-                  Address or location:
-                </label>
-                <input
-                  value={address}
-                  onChange={(event) => setAddress(event.target.value)}
-                  placeholder="e.g. 123 Main Street, Cebu City"
-                  required
-                  style={{
-                    width: "100%",
-                    padding: "8px",
-                    backgroundColor: "#262626",
-                    color: "white",
-                    border: "1px solid #404040",
-                    borderRadius: "4px",
-                    boxSizing: "border-box",
-                  }}
-                />
-              </div>
-
               <div
+                role="group"
+                aria-labelledby="new-landmark-institution-label"
                 style={{
                   display: "flex",
                   flexDirection: "column",
@@ -601,50 +594,31 @@ const MapSystem = () => {
                   paddingRight: "5px",
                 }}
               >
-                {institutions.filter(isInstitutionActive).map((inst) => (
+                {activeInstitutions.map((inst) => (
                   <button
                     type="button"
                     key={inst.id}
-                    disabled={savingMarker || !landmarkName.trim() || !address.trim()}
+                    disabled={!canSaveMarker}
                     onClick={() => confirmAddMarker(inst.id, inst.name)}
                     style={{
                       padding: "12px",
                       backgroundColor: "#262626",
                       color: "white",
                       border: "1px solid #404040",
-                      cursor: "pointer",
                       borderRadius: "4px",
                       textAlign: "left",
+                      cursor: canSaveMarker ? "pointer" : "not-allowed",
+                      opacity: canSaveMarker || savingInstitutionId === inst.id ? 1 : 0.45,
                     }}
                   >
-                    {savingMarker ? "Saving marker..." : inst.name}
+                    {savingInstitutionId === inst.id ? "Saving landmark..." : inst.name}
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsModalOpen(false);
-                  setTempCoords(null);
-                  setLandmarkName("");
-                  setAddress("");
-                  setMarkerFormError("");
-                }}
-                style={{
-                  marginTop: "1.5rem",
-                  background: "none",
-                  border: "none",
-                  color: "#737373",
-                  cursor: "pointer",
-                  textDecoration: "underline",
-                }}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
+            </>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 };
