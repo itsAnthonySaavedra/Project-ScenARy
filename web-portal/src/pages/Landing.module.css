@@ -16,16 +16,19 @@
 
 .heroContent {
     max-width: 800px;
+    width: 100%;
     padding: 2rem;
     z-index: 1;
+    box-sizing: border-box;
 }
 
 .heroTitle {
-    font-size: 4.5rem;
+    font-size: clamp(2.2rem, 7vw, 4.5rem);
     line-height: 1.1;
     margin-bottom: 1.5rem;
     color: var(--color-text-light);
     font-family: var(--font-display);
+    overflow-wrap: anywhere;
 }
 
 .heroTitle span {
@@ -34,7 +37,7 @@
 }
 
 .heroText {
-    font-size: 1.2rem;
+    font-size: clamp(1rem, 2vw, 1.2rem);
     color: var(--color-text-muted);
     margin-bottom: 3rem;
     max-width: 700px;
@@ -62,6 +65,8 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 1rem;
+    box-sizing: border-box;
 }
 
 .navLogo {
@@ -78,6 +83,8 @@
     display: flex;
     align-items: center;
     gap: 1rem;
+    flex-wrap: wrap;
+    justify-content: flex-end;
 }
 
 .brandMark {
@@ -204,7 +211,7 @@
         background-attachment: scroll;
         /* Switched to flex-start so content stacks safely under the floating nav */
         align-items: flex-start;
-        padding-top: 5.5rem;
+        padding-top: 10rem;
     }
 
     .heroContent {
@@ -263,13 +270,22 @@
     }
 }
 
+@media (max-width: 900px) {
+    .mainNav {
+        padding: 1.25rem 1.5rem;
+    }
+
+    .navLinks {
+        gap: 0.6rem;
+    }
+}
+
 /* Extra optimization safety net for tight screen widths (360px - 415px viewports) */
 @media (max-width: 415px) {
     .mainNav {
-        flex-direction: row;
-        justify-content: space-between;
-        align-items: center;
-        padding: 1rem 0.85rem;
+        flex-direction: column;
+        align-items: stretch;
+        padding: 0.75rem 0.85rem;
     }
 
     .navLogo {
@@ -277,11 +293,16 @@
     }
 
     .navLinks {
+        justify-content: flex-start;
         gap: 0.4rem;
     }
 
     .btnOutline {
         padding: 0.5rem 0.8rem;
         font-size: 0.7rem;
+    }
+
+    .hero {
+        padding-top: 12rem;
     }
 }

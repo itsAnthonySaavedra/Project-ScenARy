@@ -40,7 +40,7 @@ export default function TourPackageUpload({
         throw new Error("This Model Creator account can only upload tours for its assigned institution.");
       }
       if (allowedLandmarkId && destination.landmark.id !== allowedLandmarkId) {
-        throw new Error("Select the active landmark in the workspace before importing its tour ZIP.");
+        throw new Error("Select the active site in the workspace before importing its tour ZIP.");
       }
       if (poiCatalogSignature && destination.landmark.poiCatalogHandoff?.signature !== poiCatalogSignature) {
         throw new Error("The POI catalog changed. Ask the Curator to share the current catalog before importing this tour.");
@@ -48,13 +48,13 @@ export default function TourPackageUpload({
       const sourceLandmarkId = revisionSource?.data?.landmarkId || revisionSource?.targetId;
       if (revisionSource && (destination.landmark.id !== sourceLandmarkId ||
         destination.institutionId !== revisionSource.institutionId)) {
-        throw new Error("Choose a tour ZIP for the same landmark as the model revision.");
+        throw new Error("Choose a tour ZIP for the same site as the model revision.");
       }
       setTour(parsed);
       setTarget(destination);
       setTitle(revisionSource?.title
         ? `${revisionSource.title} (revision)`
-        : `${destination.landmark.landmarkName || destination.landmark.institutionName || "Landmark"} virtual tour`);
+        : `${destination.landmark.landmarkName || destination.landmark.institutionName || "Site"} virtual tour`);
     } catch (failure) {
       setError(getFirebaseErrorMessage(failure, failure.message || "Unable to check the tour ZIP."));
     } finally {
@@ -103,7 +103,7 @@ export default function TourPackageUpload({
               <input id={titleId} className={styles.formControl} value={title} onChange={(event) => setTitle(event.target.value)}
                 required disabled={saving} />
             </div>
-            <p><strong>{target.landmark.landmarkName || target.landmark.institutionName || "Landmark"}</strong> · {institutionName}</p>
+            <p><strong>{target.landmark.landmarkName || target.landmark.institutionName || "Site"}</strong> · {institutionName}</p>
             <ul>
               {target.stops.map((stop) => <li key={stop.anchor}>{stop.anchor} → {stop.name}</li>)}
             </ul>

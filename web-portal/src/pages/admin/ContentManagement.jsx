@@ -40,7 +40,11 @@ import { getFirebaseErrorMessage } from "../../lib/firebaseErrorMessage.js";
 import { editTourMetadata, isTourPackage, publishTourDraft } from "../../lib/tourPackageStore.js";
 
 const getContentStatusLabel = (status) =>
-  status === "Awaiting Admin Approval" ? "Awaiting System Admin Approval" : status;
+  status === "Awaiting Admin Approval"
+    ? "Awaiting System Admin Approval"
+    : status === "Deactivated"
+      ? "On hold"
+      : status;
 
 const ContentManagement = () => {
   const { currentUser, currentRole } = useAuth();
@@ -528,8 +532,8 @@ const ContentManagement = () => {
       {tourUploadNotice && <p role="status">{tourUploadNotice}</p>}
 
       {/* 1. CONTROLS */}
-      <div className={tableStyles.controls} style={{ marginBottom: "2rem" }}>
-        <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap" }}>
+      <div className={tableStyles.controls} style={{ marginBottom: "2rem", flexDirection: "column", alignItems: "stretch" }}>
+        <div role="group" aria-label="Filter content by status" style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
           {["All", "Awaiting Content", "Awaiting Admin Approval", "Published", "Rejected", "Deactivated", "Needs attention"].map((tabStatus) => (
             <button
               key={tabStatus}
@@ -540,26 +544,7 @@ const ContentManagement = () => {
             </button>
           ))}
         </div>
-        <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap" }}>
-          <select
-            className={commonStyles.formControl}
-            aria-label="Filter content by area"
-            value={scopeFilter}
-            onChange={(e) => setScopeFilter(e.target.value)}
-          >
-            <option value="All">All Areas</option>
-            {CONTENT_SCOPES.map((scope) => <option key={scope} value={scope}>{scope}</option>)}
-          </select>
-          <select
-            className={commonStyles.formControl}
-            aria-label="Filter content by institution"
-            value={institutionFilter}
-            onChange={(e) => setInstitutionFilter(e.target.value)}
-          >
-            <option value="All">All Institutions</option>
-            <option value="Unassigned">Unassigned</option>
-            {institutions.map((institution) => <option key={institution.id} value={institution.id}>{institution.name}</option>)}
-          </select>
+        <div style={{ display: "flex", alignItems: "flex-end", gap: "1rem", flexWrap: "wrap" }}>
           <input
             type="text"
             className={tableStyles.searchBar}
@@ -567,6 +552,31 @@ const ContentManagement = () => {
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
+          <label style={{ display: "grid", gap: 5, color: "#ddd" }}>
+            Content area
+            <select
+              className={commonStyles.formControl}
+              aria-label="Filter content by area"
+              value={scopeFilter}
+              onChange={(e) => setScopeFilter(e.target.value)}
+            >
+              <option value="All">All areas</option>
+              {CONTENT_SCOPES.map((scope) => <option key={scope} value={scope}>{scope}</option>)}
+            </select>
+          </label>
+          <label style={{ display: "grid", gap: 5, color: "#ddd" }}>
+            Institution
+            <select
+              className={commonStyles.formControl}
+              aria-label="Filter content by institution"
+              value={institutionFilter}
+              onChange={(e) => setInstitutionFilter(e.target.value)}
+            >
+              <option value="All">All institutions</option>
+              <option value="Unassigned">Unassigned</option>
+              {institutions.map((institution) => <option key={institution.id} value={institution.id}>{institution.name}</option>)}
+            </select>
+          </label>
           <button
             className={tableStyles.btnAdd}
             type="button"
@@ -683,7 +693,8 @@ const ContentManagement = () => {
                           className={tableStyles.btnAction}
                           disabled={deactivatingContentId === item.id}
                           onClick={() => handleToggleDeactivateContent(item)}
-                          title={item.status === "Deactivated" ? "Reactivate Content" : "Deactivate Content"}
+                          title={item.status === "Deactivated" ? "Remove content from hold" : "Put content on hold"}
+                          aria-label={item.status === "Deactivated" ? `Remove ${item.title || "content"} from hold` : `Put ${item.title || "content"} on hold`}
                           style={{
                             background: "rgba(251, 191, 36, 0.15)",
                             color: item.status === "Deactivated" ? "#4ade80" : "#fbbf24",
@@ -889,7 +900,7 @@ const ContentManagement = () => {
               </option>
               <option value="Rejected">Rejected</option>
               <option value="Archived">Archived</option>
-              <option value="Deactivated" disabled={!isAdmin}>Deactivated</option>
+              <option value="Deactivated" disabled={!isAdmin}>On hold</option>
             </select>
           </div>
 

@@ -137,13 +137,39 @@
 }
 
 .modalHeader {
-    text-align: center;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
     margin-bottom: 1.5rem;
 }
 
 .modalHeader h3 {
     color: var(--color-accent-gold);
     font-family: var(--font-display);
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.modalClose {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 2rem;
+    height: 2rem;
+    margin: -0.5rem -0.5rem 0 0;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-text-muted);
+    cursor: pointer;
+}
+
+.modalClose:hover,
+.modalClose:focus-visible {
+    border-color: var(--color-accent-gold);
+    color: var(--color-accent-gold);
 }
 
 .modalBody {

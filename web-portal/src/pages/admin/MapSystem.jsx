@@ -19,6 +19,8 @@ import {
   getDocs,
 } from "firebase/firestore";
 import { db } from "../../lib/firebase";
+import { useAuth } from "../../context/AuthContext";
+import { writeAuditLog } from "../../lib/auditLog";
 import PageHeader from "../../components/common/PageHeader";
 import { buildGeneratedExperiences } from "../../lib/generatedExperiences";
 import { syncGeneratedInstitutionTour } from "../../lib/generatedTours";
@@ -52,6 +54,7 @@ const hasValidCoords = (item) =>
   Number.isFinite(item.lng);
 
 const MapSystem = () => {
+  const { currentUser, currentRole } = useAuth();
   const [markers, setMarkers] = useState([]);
   const [institutions, setInstitutions] = useState([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -160,8 +163,9 @@ const MapSystem = () => {
     const trimmedAddress = address.trim();
     setSavingMarker(true);
     setMarkerFormError("");
+    let warning = "";
     try {
-      await addDoc(collection(db, "landmarks"), {
+      const createdLandmark = await addDoc(collection(db, "landmarks"), {
         lat: parseFloat(tempCoords.lat),
         lng: parseFloat(tempCoords.lng),
         createdAt: serverTimestamp(),
@@ -175,16 +179,37 @@ const MapSystem = () => {
         publishedAt: null,
       });
       try {
+        await writeAuditLog({
+          actorId: currentUser?.uid,
+          actorRole: currentRole,
+          action: "landmark.pin_placed",
+          entityType: "landmark",
+          entityId: createdLandmark.id,
+          metadata: {
+            institutionId: instId,
+            landmarkName: trimmedLandmarkName,
+            address: trimmedAddress,
+            lat: tempCoords.lat,
+            lng: tempCoords.lng,
+          },
+          throwOnFailure: true,
+        });
+      } catch (auditError) {
+        console.error("Landmark pin was placed, but its activity record could not be written:", auditError);
+        warning = "The landmark was saved, but its activity record could not be written.";
+      }
+      try {
         await syncGeneratedInstitutionTour(instId);
       } catch (tourError) {
         console.error("Landmark saved, but its generated tour could not be refreshed:", tourError);
-        alert("The landmark was saved, but its generated tour could not be refreshed.");
+        warning = [warning, "The generated tour could not be refreshed."].filter(Boolean).join(" ");
       }
       setIsModalOpen(false);
       setTempCoords(null);
       setLandmarkName("");
       setAddress("");
       setMarkerFormError("");
+      if (warning) alert(warning);
     } catch (err) {
       console.error("Error saving marker:", err);
       setMarkerFormError(
@@ -197,16 +222,35 @@ const MapSystem = () => {
 
   const removeMarker = async (docId) => {
     try {
-      const institutionId = markers.find((marker) => marker.id === docId)?.institutionId;
+      const marker = markers.find((item) => item.id === docId);
       await deleteDoc(doc(db, "landmarks", docId));
-      if (institutionId) {
+      let warning = "";
+      try {
+        await writeAuditLog({
+          actorId: currentUser?.uid,
+          actorRole: currentRole,
+          action: "landmark.pin_removed",
+          entityType: "landmark",
+          entityId: docId,
+          metadata: {
+            institutionId: marker?.institutionId || null,
+            landmarkName: marker?.landmarkName || marker?.institutionName || "",
+          },
+          throwOnFailure: true,
+        });
+      } catch (auditError) {
+        console.error("Landmark pin was removed, but its activity record could not be written:", auditError);
+        warning = "The pin was removed, but its activity record could not be written.";
+      }
+      if (marker?.institutionId) {
         try {
-          await syncGeneratedInstitutionTour(institutionId);
+          await syncGeneratedInstitutionTour(marker.institutionId);
         } catch (tourError) {
           console.error("Landmark deleted, but its generated tour could not be refreshed:", tourError);
-          alert("The landmark was deleted, but its generated tour could not be refreshed.");
+          warning = [warning, "The generated tour could not be refreshed."].filter(Boolean).join(" ");
         }
       }
+      if (warning) alert(warning);
     } catch (err) {
       console.error("Unable to delete landmark:", err);
       alert(getFirebaseErrorMessage(err, "Unable to delete the landmark. Please try again."));

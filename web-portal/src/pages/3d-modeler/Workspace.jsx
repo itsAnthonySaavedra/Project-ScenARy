@@ -30,6 +30,7 @@ import LandmarkDiscussion from "../../components/common/LandmarkDiscussion";
 import Modal from "../../components/common/Modal";
 import PageHeader from "../../components/common/PageHeader";
 import TourPackageUpload from "../../components/common/TourPackageUpload";
+import commonStyles from "../../components/common/Common.module.css";
 
 const hasReadyARForLandmark = (landmark, pois, contentItems) => {
   if (!landmark) return false;
@@ -315,7 +316,7 @@ const ModelerWorkspace = () => {
 
   const handleDownloadPoiCatalog = () => {
     if (!poiCatalog?.pois?.length) {
-      setFormError("No ready POI catalog is available to download for this landmark yet.");
+      setFormError("No ready POI catalog is available to download for this site yet.");
       return;
     }
     setFormError("");
@@ -462,7 +463,7 @@ const ModelerWorkspace = () => {
   const startModelRevision = (item) => {
     const landmarkId = item.data?.landmarkId || item.targetId;
     if (!landmarks.some((landmark) => landmark.id === landmarkId && landmark.institutionId === institutionId)) {
-      setError("This model's landmark is no longer assigned to the active institution.");
+      setError("This model's site is no longer assigned to the active institution.");
       return;
     }
     resetModel();
@@ -503,7 +504,7 @@ const ModelerWorkspace = () => {
     setFormError("");
     setNotice("");
     if (!institutionId || !currentUser || !selectedLandmark) {
-      setFormError("Choose an institution and landmark before uploading a model.");
+      setFormError("Choose an institution and site before uploading a model.");
       return;
     }
     if (!hasPoiCatalogHandoff) {
@@ -511,11 +512,11 @@ const ModelerWorkspace = () => {
       return;
     }
     if (!hasAR) {
-      setFormError("Ask the Curator to add complete AR content to this landmark before submitting.");
+      setFormError("Ask the Curator to add complete AR content to this site before submitting.");
       return;
     }
     if (!stops.length && hasPendingModelDraft) {
-      setFormError("A model for this landmark is already awaiting review.");
+      setFormError("A model for this site is already awaiting review.");
       return;
     }
     if (hasUnavailableStop) {
@@ -540,7 +541,7 @@ const ModelerWorkspace = () => {
       if (stops.length) {
         const tour = await createPlacedTour(file, selectedLandmark.id, stops,
           spawnPointEnabled ? normalizeModelSpawnPoint(spawnPoint) : null);
-        const tourTitle = title.trim() || `${selectedLandmark.landmarkName || selectedLandmark.institutionName || "Landmark"} virtual tour`;
+        const tourTitle = title.trim() || `${selectedLandmark.landmarkName || selectedLandmark.institutionName || "Site"} virtual tour`;
         const saved = await saveTourDraft(tour, { landmark: selectedLandmark, institutionId }, tourTitle, setUploadProgress, {
           modelerUid: currentUser.uid,
           allowedInstitutionId: institutionId,
@@ -552,7 +553,7 @@ const ModelerWorkspace = () => {
         return;
       }
       const modelTitle = title.trim() ||
-        `${selectedLandmark.landmarkName || selectedLandmark.institutionName || "Landmark"} VR model`;
+        `${selectedLandmark.landmarkName || selectedLandmark.institutionName || "Site"} VR model`;
       const saved = await savePlainModelDraft({
         landmarkId: selectedLandmark.id,
         institutionId,
@@ -661,6 +662,7 @@ const ModelerWorkspace = () => {
           </label>
           <select
             id="modeler-institution-select"
+            className={commonStyles.formControl}
             value={institutionId}
             disabled={saving}
             onChange={(event) => {
@@ -670,7 +672,7 @@ const ModelerWorkspace = () => {
               setFormError("");
               setNotice("");
             }}
-            style={{ padding: "8px 12px", borderRadius: 8, background: "#151515", color: "#eee", border: "1px solid #45413a" }}
+            style={{ maxWidth: 360 }}
           >
             {assignedInstitutions.map((inst) => (
               <option key={inst.id} value={inst.id}>
@@ -689,10 +691,10 @@ const ModelerWorkspace = () => {
         <ol style={{ marginBottom: 0, paddingInlineStart: 22, lineHeight: 1.6 }}>
           <li>
             The <strong>Model Creator</strong> exports a textured <strong>glTF Binary (.glb)</strong> from Blender
-            with the default settings, checks the preview, and selects the matching landmark.
+            with the default settings, checks the preview, and selects the matching site.
           </li>
           <li>
-            The Model Creator selects the institution and landmark, uploads the GLB, and checks the preview.
+            The Model Creator selects the institution and site, uploads the GLB, and checks the preview.
             Use <strong>Place spawn</strong> to choose where visitors start. Point-of-interest positions are managed separately
             and are no longer placed inside the model designer.
           </li>
@@ -706,10 +708,10 @@ const ModelerWorkspace = () => {
       <section aria-labelledby="designer-reference-files-title" style={{ marginTop: 20, padding: 20, borderRadius: 14, background: "#151515", border: "1px solid #34312a" }}>
         <h2 id="designer-reference-files-title" style={{ marginTop: 0, color: "#f3d16f" }}>Shared site files</h2>
         <p style={{ color: "#aaa", fontSize: 14 }}>
-          Reference files already uploaded by the Curator are available for the active institution and selected landmark.
+          Reference files already uploaded by the Curator are available for the active institution and selected site.
         </p>
         {!selectedLandmark ? (
-          <p style={{ color: "#888" }}>Select a landmark to view its reference files.</p>
+            <p style={{ color: "#888" }}>Choose a site to view its reference files.</p>
         ) : referenceAssets.length === 0 ? (
           <p style={{ color: "#888" }}>No floor plan or site photos have been shared yet.</p>
         ) : (
@@ -784,8 +786,8 @@ const ModelerWorkspace = () => {
           </details>
           <p style={{ color: "#aaa", fontSize: 14 }}>
             {hasAR
-              ? "Complete AR references are available for this landmark."
-              : "Ask the Curator to add complete AR content to this landmark before submitting a VR model."}
+              ? "Complete AR references are available for this site."
+              : "Ask the Curator to add complete AR content to this site before submitting a VR model."}
           </p>
           {!hasPoiCatalogHandoff && (
             <p role="status" style={{ color: "#fbbf24" }}>
@@ -804,8 +806,9 @@ const ModelerWorkspace = () => {
           )}
           <form onSubmit={handleUpload} style={{ display: "grid", gap: 12 }}>
             <label>
-              Landmark
+              Site
               <select
+                className={commonStyles.formControl}
                 value={selectedLandmarkId}
                 onChange={(event) => {
                   setSelectedLandmarkId(event.target.value);
@@ -816,9 +819,9 @@ const ModelerWorkspace = () => {
                 }}
                 disabled={saving}
                 required
-                style={{ display: "block", width: "100%", marginTop: 6, padding: 10 }}
+                style={{ display: "block", width: "100%", marginTop: 6 }}
               >
-                <option value="">Select landmark</option>
+                <option value="">Choose a site</option>
                 {landmarks.map((landmark) => (
                   <option key={landmark.id} value={landmark.id}>
                     {landmark.landmarkName || landmark.institutionName || landmark.id}
@@ -832,8 +835,9 @@ const ModelerWorkspace = () => {
                 value={title}
                 disabled={saving}
                 onChange={(event) => setTitle(event.target.value)}
-                placeholder="Landmark VR model"
-                style={{ display: "block", width: "100%", marginTop: 6, padding: 10 }}
+                placeholder="Site VR model"
+                className={commonStyles.formControl}
+                style={{ display: "block", width: "100%", marginTop: 6 }}
               />
             </label>
             <label>
@@ -860,7 +864,8 @@ const ModelerWorkspace = () => {
                   setFormError("");
                 }}
                 placeholder="https://.../model.glb"
-                style={{ display: "block", width: "100%", marginTop: 6, padding: 10 }}
+                className={commonStyles.formControl}
+                style={{ display: "block", width: "100%", marginTop: 6 }}
               />
             </label>
             {!file && <button type="button" onClick={loadModelUrl} disabled={saving || checkingModel || !modelUrl.trim()}>
@@ -870,7 +875,7 @@ const ModelerWorkspace = () => {
               <div style={{ padding: 12, borderRadius: 8, background: "#1d1a14" }}>
                 <strong style={{ color: "#f3d16f" }}>Link points of interest to the model</strong>
                 <p style={{ margin: "4px 0 0" }}>
-                  Select a landmark and upload a GLB to place stops in its preview. Each stop opens content
+                  Choose a site and upload a GLB to place stops in its preview. Each stop opens content
                   from an existing point of interest for that site.
                 </p>
               </div>
@@ -967,8 +972,8 @@ const ModelerWorkspace = () => {
           <h2 style={{ marginTop: 0, color: "#f3d16f" }}>AR references and drafts</h2>
           <p style={{ color: "#aaa", fontSize: 14 }}>
             {selectedLandmark
-              ? `Showing content and references for ${selectedLandmark.landmarkName || selectedLandmark.institutionName || "the selected landmark"} only.`
-              : "Select a landmark to view its content and references."}
+              ? `Showing content and references for ${selectedLandmark.landmarkName || selectedLandmark.institutionName || "the selected site"} only.`
+              : "Choose a site to view its content and references."}
           </p>
           {arContent.length === 0 ? (
             <p style={{ color: "#888" }}>No AR content is available yet.</p>

@@ -506,23 +506,6 @@ const UserManagement: React.FC = () => {
     }
   };
 
-  const handleEdit = (user: UserType) => {
-    if (user.role === "user") {
-      return;
-    }
-    if (user.role === "superadmin" && currentRole !== "superadmin") {
-      alert("Only a Super System Admin can edit a Super System Admin account.");
-      return;
-    }
-    const normalizedRole: UserAssignmentRole =
-      user.role === "institution" ? "curator" : (user.role as UserAssignmentRole);
-    setUserFormError("");
-    setCurrentUser(user);
-    setSelectedRole(normalizedRole);
-    setSelectedInstitutionIds(getUserInstitutionIds(user));
-    setIsModalOpen(true);
-  };
-
   const handleAdd = () => {
     setUserFormError("");
     setCurrentUser(null);
@@ -917,14 +900,6 @@ const UserManagement: React.FC = () => {
                           onClick={() => handleResendSetupLink(user)}
                         >
                           <i className={`fa-solid ${resendingSetupLinkFor === user.id ? "fa-spinner fa-spin" : "fa-envelope"}`}></i>
-                        </button>
-                        <button
-                          className={tableStyles.btnAction}
-                          title="Accounts cannot be edited after creation. Deactivate or reactivate the account instead."
-                          disabled
-                          onClick={() => handleEdit(user)}
-                        >
-                          <i className="fa-solid fa-pen"></i>
                         </button>
                         <button
                           className={tableStyles.btnAction}

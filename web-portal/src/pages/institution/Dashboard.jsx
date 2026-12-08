@@ -57,7 +57,9 @@ const InstituteDashboard = () => {
             try {
                 const profileSnap = await getDoc(doc(db, "users", currentUser.uid));
                 if (!active) return;
-                const institutionId = profileSnap.data()?.institutionId;
+                const profile = profileSnap.data();
+                const institutionId = profile?.institutionId ||
+                    (Array.isArray(profile?.institutionIds) ? profile.institutionIds[0] : "");
                 if (!institutionId) {
                     setError("No institution is linked to this account.");
                     setLoading(false);
@@ -200,7 +202,7 @@ const InstituteDashboard = () => {
             <PageHeader
                 eyebrow="Institution overview"
                 title="Dashboard"
-                description={`${institutionName} · ${dashboard.institution?.location || "Institution workspace"}`}
+                description={`Connected institution: ${institutionName} · ${dashboard.institution?.location || "Institution workspace"}`}
                 actions={
                     <div className={dashboardStyles.institutionMeta}>
                     <span><i className="fa-solid fa-user-tie"></i> Curated by</span>

@@ -51,6 +51,15 @@ const Modal: React.FC<ModalProps> = ({
       >
         <div className={styles.modalHeader}>
           <h3>{title}</h3>
+          <button
+            type="button"
+            className={styles.modalClose}
+            onClick={onClose}
+            aria-label="Close dialog"
+            title="Close"
+          >
+            <i className="fa-solid fa-xmark" aria-hidden="true" />
+          </button>
         </div>
         <div className={styles.modalBody}>{children}</div>
         {actions && <div className={styles.modalActions}>{actions}</div>}

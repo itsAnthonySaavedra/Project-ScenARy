@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { collection, addDoc, getDocs, query, where, serverTimestamp, doc, getDoc, updateDoc, deleteDoc, deleteField } from "firebase/firestore";
+import { collection, addDoc, getDocs, onSnapshot, query, where, serverTimestamp, doc, getDoc, updateDoc, deleteDoc, deleteField } from "firebase/firestore";
 import { getAuth, onAuthStateChanged } from "firebase/auth";
 import { QRCodeCanvas } from "qrcode.react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -8,10 +8,13 @@ import tableStyles from "../../components/common/Tables.module.css";
 import PageHeader from "../../components/common/PageHeader";
 import PoiContentModal from "../../components/common/PoiContentModal";
 import LandmarkDiscussion from "../../components/common/LandmarkDiscussion";
+import ContentPreview from "../../components/common/ContentPreview";
+import Modal from "../../components/common/Modal";
 import { db } from "../../lib/firebase";
 import { getContentScope } from "../../lib/contentScope";
 import {
   getContentAssignmentLimitError,
+  MODEL_CONTENT_TYPE,
   normalizeContentType,
 } from "../../lib/contentTypes";
 import {
@@ -49,6 +52,7 @@ const POIManagement = ({ adminMode = false }) => {
   const [selectedContentIds, setSelectedContentIds] = useState([]);
   const [selectedPoiId, setSelectedPoiId] = useState(null);
   const [poiContentDraft, setPoiContentDraft] = useState(null);
+  const [previewContent, setPreviewContent] = useState(null);
   const [form, setForm] = useState({
     institutionId: "",
     landmarkId: "",
@@ -76,6 +80,7 @@ const POIManagement = ({ adminMode = false }) => {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [poiLoadError, setPoiLoadError] = useState("");
+  const [contentLoadError, setContentLoadError] = useState("");
   const [poiExportError, setPoiExportError] = useState("");
   const poiLoadVersion = useRef(0);
   const handledEditRoute = useRef("");
@@ -104,15 +109,13 @@ const POIManagement = ({ adminMode = false }) => {
       return;
     }
     try {
-      const [landmarkSnap, poiSnap, contentSnap] = await Promise.all([
+      const [landmarkSnap, poiSnap] = await Promise.all([
         getDocs(query(collection(db, "landmarks"), where("institutionId", "==", id))),
         getDocs(query(collection(db, "pois"), where("institutionId", "==", id))),
-        getDocs(query(collection(db, "content"), where("institutionId", "==", id))),
       ]);
       if (version !== poiLoadVersion.current) return;
       setLandmarks(landmarkSnap.docs.map((item) => ({ ...item.data(), id: item.id })));
       setPois(poiSnap.docs.map((item) => ({ ...item.data(), id: item.id })));
-      setContents(contentSnap.docs.map((item) => ({ ...item.data(), id: item.id })));
       setFormError("");
     } catch (error) {
       if (version !== poiLoadVersion.current) return;
@@ -124,6 +127,29 @@ const POIManagement = ({ adminMode = false }) => {
       if (version === poiLoadVersion.current) setLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (!institutionId) {
+      setContents([]);
+      setContentLoadError("");
+      return undefined;
+    }
+
+    setContentLoadError("");
+    return onSnapshot(
+      query(collection(db, "content"), where("institutionId", "==", institutionId)),
+      (snapshot) => {
+        setContents(snapshot.docs.map((item) => ({ ...item.data(), id: item.id })));
+        setContentLoadError("");
+      },
+      (error) => {
+        console.error("Unable to receive live POI content updates:", error);
+        setContentLoadError(
+          getFirebaseErrorMessage(error, "Unable to refresh point-of-interest content. Retry loading points of interest."),
+        );
+      },
+    );
+  }, [institutionId]);
 
   const exportPoiList = (catalog) => {
     if (poiLoadError || !catalog?.pois.length) return;
@@ -728,6 +754,7 @@ const POIManagement = ({ adminMode = false }) => {
       {poiLoadError}{" "}
       <button type="button" className={commonStyles.btnOutline} onClick={() => loadData(institutionId)}>Retry loading points of interest</button>
     </div>}
+    {contentLoadError && <div role="alert" style={{ color: "#fbbf24", marginBottom: 16 }}>{contentLoadError}</div>}
     {poiExportError && <div role="alert" style={{ color: "#fbbf24", marginBottom: 16 }}>{poiExportError}</div>}
     <p style={{ color: "#999", margin: "0 0 18px" }}>Points of interest belong to the selected site. The same site QR code can open all of its points of interest.</p>
     {adminMode && <div style={{ maxWidth: 420, marginBottom: 20 }}>
@@ -1127,6 +1154,7 @@ const POIManagement = ({ adminMode = false }) => {
             ) : (
               <div>
                 {landmarkPois.map((poi, index) => {
+                  const poiImageUrl = poi.imageUrl || poi.markerImageUrl;
                   const poiContentIds = new Set(Array.isArray(poi.contentIds) ? poi.contentIds : []);
                   const poiContent = contents.filter((content) =>
                     (poiContentIds.has(content.id) || content.targetId === poi.id) &&
@@ -1161,7 +1189,14 @@ const POIManagement = ({ adminMode = false }) => {
                             {poiStatus}
                           </span>
                         </div>
-                        {poi.markerImageUrl && Number.isFinite(poi.markerWidthMeters) && <div style={{ color: "#4ade80", fontSize: 12, marginTop: 4 }}>Plaque photo and width saved ({poi.markerWidthMeters} m)</div>}
+                        {poiImageUrl && (
+                          <img
+                            src={poiImageUrl}
+                            alt={`${poi.name || "Point of interest"} AR reference`}
+                            style={{ display: "block", maxWidth: "100%", width: 240, maxHeight: 160, objectFit: "contain", marginTop: 8, borderRadius: 6 }}
+                          />
+                        )}
+                        {poiImageUrl && Number.isFinite(poi.markerWidthMeters) && <div style={{ color: "#4ade80", fontSize: 12, marginTop: 4 }}>Plaque photo and width saved ({poi.markerWidthMeters} m)</div>}
                         {poiContent.length > 0 && (
                           <div className={tableStyles.tableContainer} style={{ marginTop: 10, padding: 8 }}>
                             <table className={tableStyles.adminTable}>
@@ -1192,15 +1227,24 @@ const POIManagement = ({ adminMode = false }) => {
                                         </span>
                                       </td>
                                       <td>
-                                        <Link
-                                          className={tableStyles.btnAction}
-                                          to={adminMode
-                                            ? "/admin/content"
-                                            : `/institution/content?poiId=${encodeURIComponent(poi.id)}&contentId=${encodeURIComponent(content.id)}`}
-                                          title={`${adminMode ? "View" : "Edit"} ${content.title || content.type}`}
-                                        >
-                                          {adminMode ? "View" : "Edit"}
-                                        </Link>
+                                        {adminMode ? (
+                                          <button
+                                            type="button"
+                                            className={tableStyles.btnAction}
+                                            onClick={() => setPreviewContent(content)}
+                                            title={`View ${content.title || content.type}`}
+                                          >
+                                            View
+                                          </button>
+                                        ) : (
+                                          <Link
+                                            className={tableStyles.btnAction}
+                                            to={`/institution/content?poiId=${encodeURIComponent(poi.id)}&contentId=${encodeURIComponent(content.id)}`}
+                                            title={`Edit ${content.title || content.type}`}
+                                          >
+                                            Edit
+                                          </Link>
+                                        )}
                                       </td>
                                     </tr>
                                   );
@@ -1253,6 +1297,17 @@ const POIManagement = ({ adminMode = false }) => {
           </div>;
         })}</div>
       </div>
+    )}
+    {previewContent && (
+      <Modal
+        isOpen={Boolean(previewContent)}
+        onClose={() => setPreviewContent(null)}
+        title={previewContent.title || "Content details"}
+        size={normalizeContentType(previewContent.type) === MODEL_CONTENT_TYPE ? "wide" : "default"}
+        actions={<button type="button" className={commonStyles.btnCancel} onClick={() => setPreviewContent(null)}>Close</button>}
+      >
+        <ContentPreview content={previewContent} showRawData />
+      </Modal>
     )}
     {poiContentDraft && (
       <PoiContentModal

@@ -287,11 +287,21 @@ export default function CollabPage() {
               background: "rgba(0,0,0,0.85)",
               margin: "0 auto",
               textAlign: "left",
+              maxHeight: "none",
             }}
           >
-            <div className={styles.modalHeader}>
+            <div
+              className={styles.modalHeader}
+              style={{
+                display: "grid",
+                justifyItems: "center",
+                gap: "0.75rem",
+                minWidth: 0,
+                textAlign: "center",
+              }}
+            >
               <h3>Curator Collaboration Request</h3>
-              <p style={{ color: "var(--color-text-muted)", fontSize: "0.9rem", marginTop: "0.5rem" }}>
+              <p style={{ color: "var(--color-text-muted)", fontSize: "0.9rem", margin: 0, lineHeight: 1.6 }}>
                 Send a simple request to verify your role and site. In your email, add easy-to-find proof such as a letter, appointment notice, official website page, or a photo of your authorization.
               </p>
             </div>
@@ -419,11 +429,11 @@ export default function CollabPage() {
                 </p>
               </div>
 
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", marginTop: "0.25rem" }}>
+              <div style={{ display: "flex", justifyContent: "center", flexWrap: "wrap", gap: "0.75rem", marginTop: "0.25rem" }}>
                 <button
                   type="submit"
                   className={styles.btnPrimary}
-                  style={{ border: "none", cursor: "pointer" }}
+                  style={{ maxWidth: "100%", boxSizing: "border-box", whiteSpace: "normal", overflowWrap: "anywhere", border: "none", cursor: "pointer" }}
                 >
                   Open in Email App
                 </button>
@@ -441,6 +451,9 @@ export default function CollabPage() {
                     color: "#fff",
                     cursor: "pointer",
                     fontSize: "0.85rem",
+                    maxWidth: "100%",
+                    boxSizing: "border-box",
+                    overflowWrap: "anywhere",
                   }}
                 >
                   {copied === "draft" ? "Copied Full Email Draft" : "Copy Subject & Body"}
