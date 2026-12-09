@@ -369,7 +369,9 @@ const UserManagement: React.FC = () => {
     };
 
     if (!data.name || !data.location || !data.curator) {
-      setInstitutionFormError("Enter the institution name, location, and head curator.");
+      setInstitutionFormError(
+        `Enter the institution name, location, and ${currentInst ? "head curator" : "display name"}.`,
+      );
       return;
     }
 
@@ -1276,8 +1278,15 @@ const UserManagement: React.FC = () => {
               </div>
 
               <div className={commonStyles.formGroup}>
-                <label>Head Curator</label>
-                <input name="curator" className={commonStyles.formControl} defaultValue={currentInst?.curator} required />
+                {/* When registering, this name also becomes the new curator account's display name.
+                    When editing, it only changes the institution's head curator, not any account. */}
+                <label htmlFor="institution-curator">{currentInst ? "Head Curator" : "Display Name"}</label>
+                <input id="institution-curator" name="curator" className={commonStyles.formControl} defaultValue={currentInst?.curator} required />
+                {!currentInst && (
+                  <small style={{ color: "#a8a29e" }}>
+                    The curator account's name, shown in the portal sidebar and on their Profile page. It's also listed as this institution's head curator.
+                  </small>
+                )}
               </div>
 
               {!currentInst && (
