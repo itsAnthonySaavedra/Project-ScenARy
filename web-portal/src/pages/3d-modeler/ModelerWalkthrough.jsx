@@ -45,7 +45,7 @@ export default function ModelerWalkthrough({ onClose, onFinish }) {
         </select>
       </label>}
       {step === 1 && <div className={styles.practicePreview}>
-        <p>Choose <strong>Place starting point</strong>, click the courtyard ground, then click where visitors should look.</p>
+        <p>Choose <strong>Place start</strong>, click the courtyard ground, then aim the arrow. Open <strong>Visitor view</strong> to check the result.</p>
         <ModelSpawnPointEditor enabled={enabled} onEnabledChange={setEnabled} modelerMode
           value={spawn} onChange={setSpawn} modelUrl="/assets/models/modeler-practice.glb"
           poiOptions={practicePois} stops={markers} onStopsChange={setMarkers} onPreviewStatus={(status) => {

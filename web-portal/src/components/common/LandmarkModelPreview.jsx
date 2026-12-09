@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import "@google/model-viewer";
 import styles from "./LandmarkModelPreview.module.css";
 
@@ -18,15 +18,52 @@ function hasMostlyWhiteMaterials(scene) {
 }
 
 export default function LandmarkModelPreview({
-  src, alt, viewerRef, onLoad, onError, onClick, placementActive = false, showMaterialNotice = true,
-  minCameraOrbit, showOverheadView = false, children,
+  src, alt, viewerRef, onLoad, onError, onClick, onPointerMove, onPointerLeave,
+  placementActive = false, showMaterialNotice = true,
+  minCameraOrbit, showOverheadView = false, arrivalView, overlay, children,
 }) {
   const internalRef = useRef(null);
   const ref = viewerRef ?? internalRef;
+  const editingCamera = useRef(null);
   const [loaded, setLoaded] = useState(false);
   const [materialNotice, setMaterialNotice] = useState(false);
   const [exposure, setExposure] = useState(defaultExposure);
-  const canAdjustView = loaded && (showOverheadView || !placementActive);
+  const canAdjustView = loaded && !arrivalView && (showOverheadView || !placementActive);
+
+  useEffect(() => {
+    const viewer = ref.current;
+    if (!loaded || !viewer) return;
+    if (arrivalView) {
+      const target = viewer.getCameraTarget();
+      editingCamera.current ??= {
+        target: `${target.x}m ${target.y}m ${target.z}m`,
+        orbit: viewer.getCameraOrbit().toString(),
+        fieldOfView: `${viewer.getFieldOfView()}deg`,
+        minimumOrbit: viewer.minCameraOrbit,
+      };
+      const { position, rotation } = arrivalView;
+      const yaw = Number(rotation.y);
+      const heading = yaw * Math.PI / 180;
+      const radius = 1;
+      const eyeHeight = 1.65;
+      // The orbit camera sits opposite its viewing direction. Move the target
+      // ahead by the same distance so the camera lands over the start marker.
+      viewer.minCameraOrbit = "auto auto 0.05m";
+      viewer.cameraTarget = `${Number(position.x) + radius * Math.sin(heading)}m ${Number(position.y) + eyeHeight}m ${Number(position.z) + radius * Math.cos(heading)}m`;
+      viewer.cameraOrbit = `${yaw + 180}deg 90deg ${radius}m`;
+      viewer.fieldOfView = "55deg";
+    } else if (editingCamera.current) {
+      const saved = editingCamera.current;
+      viewer.minCameraOrbit = saved.minimumOrbit;
+      viewer.cameraTarget = saved.target;
+      viewer.cameraOrbit = saved.orbit;
+      viewer.fieldOfView = saved.fieldOfView;
+      editingCamera.current = null;
+    } else {
+      return;
+    }
+    viewer.jumpCameraToGoal();
+  }, [arrivalView, loaded, ref]);
 
   const zoom = (scale) => {
     const viewer = ref.current;
@@ -67,35 +104,41 @@ export default function LandmarkModelPreview({
           intended base colors or baked textures are included in the export.
         </p>
       )}
-      <model-viewer
-        ref={ref}
-        src={src}
-        alt={alt}
-        camera-controls={placementActive ? undefined : ""}
-        camera-orbit={defaultOrbit}
-        min-camera-orbit={minCameraOrbit}
-        environment-image="neutral"
-        tone-mapping="neutral"
-        exposure={exposure}
-        shadow-intensity="0.65"
-        shadow-softness="0.8"
-        interaction-prompt="none"
-        className={styles.viewer}
-        style={{ cursor: placementActive ? "crosshair" : "grab" }}
-        onload={(event) => {
-          setLoaded(true);
-          setMaterialNotice(hasMostlyWhiteMaterials(event.currentTarget.originalGltfJson));
-          onLoad?.(event);
-        }}
-        onerror={(event) => {
-          setLoaded(false);
-          setMaterialNotice(false);
-          onError?.(event);
-        }}
-        onClick={onClick}
-      >
-        {children}
-      </model-viewer>
+      <div className={styles.viewport}>
+        <model-viewer
+          ref={ref}
+          src={src}
+          alt={alt}
+          camera-controls={placementActive || arrivalView ? undefined : ""}
+          camera-orbit={defaultOrbit}
+          min-camera-orbit={minCameraOrbit}
+          environment-image="neutral"
+          tone-mapping="neutral"
+          exposure={exposure}
+          shadow-intensity="0.65"
+          shadow-softness="0.8"
+          interaction-prompt="none"
+          className={styles.viewer}
+          style={{ cursor: arrivalView ? "default" : placementActive ? "crosshair" : "grab" }}
+          onload={(event) => {
+            setLoaded(true);
+            setMaterialNotice(hasMostlyWhiteMaterials(event.currentTarget.originalGltfJson));
+            onLoad?.(event);
+          }}
+          onerror={(event) => {
+            setLoaded(false);
+            setMaterialNotice(false);
+            onError?.(event);
+          }}
+          onClick={onClick}
+          onPointerMove={onPointerMove}
+          onPointerLeave={onPointerLeave}
+        >
+          {children}
+        </model-viewer>
+        {overlay}
+        {arrivalView && <span className={styles.arrivalLabel}>Visitor view</span>}
+      </div>
       <div role="group" aria-label="Model preview controls" className={styles.controls}>
         <button type="button" disabled={!canAdjustView} onClick={() => zoom(0.8)}>Zoom in</button>
         <button type="button" disabled={!canAdjustView} onClick={() => zoom(1.25)}>Zoom out</button>

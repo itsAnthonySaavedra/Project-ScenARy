@@ -2,6 +2,12 @@
   min-width: 0;
 }
 
+.viewport {
+  position: relative;
+  overflow: hidden;
+  border-radius: .5rem;
+}
+
 .viewer {
   display: block;
   width: 100%;
@@ -28,9 +34,139 @@
   gap: .5rem;
 }
 
+.startPanel {
+  padding: .75rem;
+  background: #211d16;
+  border: 1px solid #5d4c24;
+  border-radius: .5rem;
+  margin-bottom: .6rem;
+}
+
+.startStep, .startTextButton {
+  min-height: 44px;
+  padding: .45rem .75rem;
+  border: 1px solid #8b743c;
+  border-radius: .45rem;
+  background: #2c2518;
+  color: #fff0bd;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.startStep span {
+  margin-inline-end: .4rem;
+  color: #edc45c;
+}
+
+.startStep[aria-pressed="true"], .startStep[data-next="true"]:not(:disabled) {
+  border-color: #ffdc71;
+  background: #ffdc71;
+  color: #21190a;
+}
+
+.startStep[aria-pressed="true"] span, .startStep[data-next="true"]:not(:disabled) span {
+  color: inherit;
+}
+
+.startStep:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+.startStep:focus-visible, .startTextButton:focus-visible {
+  outline: 2px solid #ffdc71;
+  outline-offset: 3px;
+}
+
+.startTextButton {
+  border-color: transparent;
+  background: transparent;
+}
+
 .startStatus {
-  margin: .55rem 0 .85rem;
-  color: #f3d16f;
+  margin: .55rem 0 0;
+  color: #f6e7c1;
+}
+
+.startMarker {
+  padding: .35rem .65rem;
+  border: 2px solid #19130b;
+  border-radius: .45rem;
+  background: #ffdc71;
+  color: #161009;
+  box-shadow: 0 0 0 1px #fff, 0 2px 8px #000;
+  font: 700 .9rem/1.1 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.directionAnchor {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.directionArrow {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  height: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px #000) drop-shadow(0 0 2px #000);
+}
+
+.directionArrow::before, .directionArrow::after {
+  content: "";
+  position: absolute;
+}
+
+.directionArrow::before {
+  top: -4px;
+  left: 26px;
+  right: 14px;
+  height: 8px;
+  border-radius: 4px;
+  background: #ffe279;
+}
+
+.directionArrow::after {
+  width: 24px;
+  height: 24px;
+  right: 0;
+  top: -12px;
+  clip-path: polygon(0 0, 100% 50%, 0 100%, 20% 50%);
+  background: #ffe279;
+}
+
+.directionDraft::before {
+  background: repeating-linear-gradient(90deg, #ffe279 0 11px, transparent 11px 16px);
+}
+
+.arrivalLabel {
+  position: absolute;
+  top: .75rem;
+  left: .75rem;
+  padding: .35rem .65rem;
+  border: 1px solid #e5bd61;
+  border-radius: .4rem;
+  background: #17130ded;
+  color: #fff2c6;
+  pointer-events: none;
+}
+
+.poiControls {
+  display: grid;
+  gap: .45rem;
+  margin-top: 1rem;
+  border-top: 1px solid #494032;
+  padding-top: .75rem;
+}
+
+.poiControls select {
+  width: auto;
+  flex: 1 1 13rem;
+  min-width: 0;
 }
 
 .controls button {
