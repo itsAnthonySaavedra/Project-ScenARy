@@ -8,6 +8,7 @@ import { db } from "../../lib/firebase";
 import { cleanFeedbackComment, getRatingStats, loadFeedback } from "../../lib/userAnalytics";
 import { MODEL_CONTENT_TYPE, normalizeContentType } from "../../lib/contentTypes";
 import { getFirebaseErrorMessage } from "../../lib/firebaseErrorMessage";
+import { getFeedbackLandmarkId } from "../../lib/landmarkAttachments";
 import dashboardStyles from '../../components/features/dashboard/Dashboard.module.css';
 
 ChartJS.register(ArcElement, Tooltip, Legend, CategoryScale, LinearScale, BarElement);
@@ -26,6 +27,10 @@ const InstituteDashboard = () => {
         revenueCount: 0,
         byType: {},
         feedback: [],
+        // Kept so each feedback entry can name the landmark it rates.
+        landmarkList: [],
+        poiList: [],
+        contentList: [],
     });
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
@@ -90,15 +95,24 @@ const InstituteDashboard = () => {
                             content: snapshot.size,
                             published: snapshot.docs.filter((item) => item.data().status === "Published").length,
                             byType,
+                            contentList: snapshot.docs.map((item) => ({ ...item.data(), id: item.id })),
                         }));
                         markLoaded("content");
                     }, handleSnapshotError),
                     onSnapshot(landmarkQuery, (snapshot) => {
-                        setDashboard((current) => ({ ...current, landmarks: snapshot.size }));
+                        setDashboard((current) => ({
+                            ...current,
+                            landmarks: snapshot.size,
+                            landmarkList: snapshot.docs.map((item) => ({ ...item.data(), id: item.id })),
+                        }));
                         markLoaded("landmarks");
                     }, handleSnapshotError),
                     onSnapshot(poiQuery, (snapshot) => {
-                        setDashboard((current) => ({ ...current, pois: snapshot.size }));
+                        setDashboard((current) => ({
+                            ...current,
+                            pois: snapshot.size,
+                            poiList: snapshot.docs.map((item) => ({ ...item.data(), id: item.id })),
+                        }));
                         markLoaded("pois");
                     }, handleSnapshotError),
                     onSnapshot(analyticsQuery, (snapshot) => {
@@ -177,6 +191,15 @@ const InstituteDashboard = () => {
     }
 
     const ratingStats = getRatingStats(dashboard.feedback);
+    const getRatedSiteName = (item) => {
+        const landmarkId = getFeedbackLandmarkId(item, {
+            landmarks: dashboard.landmarkList,
+            pois: dashboard.poiList,
+            contents: dashboard.contentList,
+        });
+        const landmark = dashboard.landmarkList.find((entry) => entry.id === landmarkId);
+        return landmark ? landmark.landmarkName || landmark.institutionName || "Unnamed site" : "";
+    };
     const contentTypes = ["Information", "Fun Fact", "Quiz", MODEL_CONTENT_TYPE, "Other"];
     const chartOptions = { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } };
     const doughnutData = {
@@ -253,7 +276,21 @@ const InstituteDashboard = () => {
 
             <section className={dashboardStyles.feedbackCard}>
                 <div className={dashboardStyles.cardHeading}><div><p className={dashboardStyles.eyebrow}>Visitor voice</p><h3>Recent feedback</h3></div><span>{dashboard.feedback.length} responses</span></div>
-                {dashboard.feedback.length === 0 ? <p className={dashboardStyles.emptyState}>No feedback has been submitted yet.</p> : dashboard.feedback.slice(0, 4).map((item) => <div className={dashboardStyles.feedbackItem} key={item.id}><span className={dashboardStyles.feedbackRating}><i className="fa-solid fa-star"></i> {item.rating || "-"}</span><p>{cleanFeedbackComment(item.comment) || "Rated without a comment"}</p></div>)}
+                {dashboard.feedback.length === 0 ? <p className={dashboardStyles.emptyState}>No feedback has been submitted yet.</p> : dashboard.feedback.slice(0, 4).map((item) => {
+                    const siteName = getRatedSiteName(item);
+                    return (
+                        <div className={dashboardStyles.feedbackItem} key={item.id}>
+                            <span className={dashboardStyles.feedbackRating}><i className="fa-solid fa-star"></i> {item.rating || "-"}</span>
+                            <p>
+                                <small style={{ display: "block", marginBottom: 2, color: siteName ? "#d4af37" : "#78716c", fontWeight: 600 }}>
+                                    <i className="fa-solid fa-landmark" style={{ marginRight: 6 }} aria-hidden="true"></i>
+                                    {siteName || "Site not recorded"}
+                                </small>
+                                {cleanFeedbackComment(item.comment) || "Rated without a comment"}
+                            </p>
+                        </div>
+                    );
+                })}
             </section>
         </div>
     );

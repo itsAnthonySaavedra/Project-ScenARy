@@ -10,13 +10,18 @@ import commonStyles from "../../components/common/Common.module.css";
 import PageHeader from "../../components/common/PageHeader";
 import LandmarkDiscussion from "../../components/common/LandmarkDiscussion";
 import { getContentScope } from "../../lib/contentScope";
-import { getContentAssignmentLimitError } from "../../lib/contentTypes";
 import { evaluateLandmarkReadiness, evaluatePoiReadiness, hasValidCoords, isPoiPublished } from "../../lib/contentQuality";
 import { writeAuditLog } from "../../lib/auditLog";
 import { syncGeneratedInstitutionTour } from "../../lib/generatedTours";
 import { getFirebaseErrorMessage } from "../../lib/firebaseErrorMessage";
 import { useActiveLandmark } from "../../context/ActiveLandmarkContext";
 import { useAuth } from "../../context/AuthContext";
+import { HELD_LANDMARK_STATUS, isLandmarkOnHold } from "../../lib/landmarkHold";
+
+const formatHoldDate = (value) => {
+  const date = typeof value?.toDate === "function" ? value.toDate() : value instanceof Date ? value : null;
+  return date ? date.toLocaleString() : "";
+};
 
 const landmarkPinIcon = L.divIcon({
   className: "",
@@ -30,6 +35,9 @@ const landmarkPinIcon = L.divIcon({
   iconAnchor: [22, 50],
   popupAnchor: [0, -46],
 });
+
+// Site name, address, and map location are managed by System Admins in Map System.
+const adminManagedFieldStyle = { color: "#a8a29e", borderStyle: "dashed", cursor: "default" };
 
 const DEFAULT_CENTER = [10.3157, 123.8854];
 const CEBU_BOUNDS = [
@@ -66,13 +74,12 @@ const LandmarkManagement = () => {
   const [pendingCreatedLandmarkId, setPendingCreatedLandmarkId] = useState("");
   const [pois, setPois] = useState([]);
   const [allContent, setAllContent] = useState([]);
-  const [availableContent, setAvailableContent] = useState([]);
-  const [selectedContentIds, setSelectedContentIds] = useState([]);
   const [selectedLandmarkId, setSelectedLandmarkId] = useState("");
   const [draftCoords, setDraftCoords] = useState(null);
   const [savingPinLocation, setSavingPinLocation] = useState(false);
   const [formStatus, setFormStatus] = useState("Unpublished");
   const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [requestingHoldReview, setRequestingHoldReview] = useState(false);
   const [form, setForm] = useState({
     name: "",
     description: "",
@@ -115,7 +122,6 @@ const LandmarkManagement = () => {
       setLandmarks(landmarkItems);
       setPois(poiItems);
       setAllContent(contentItems);
-      setAvailableContent(contentItems.filter((item) => getContentScope(item) === "Landmark"));
       setPageError("");
     } catch (error) {
       console.error("Unable to load landmark management data:", error);
@@ -194,13 +200,8 @@ const LandmarkManagement = () => {
         imageFileType: landmark.imageFileType || "",
       });
       setImageFile(null);
-      setSelectedContentIds(
-        (landmark.contentIds || []).filter((contentId) =>
-          availableContent.some((item) => item.id === contentId),
-        ),
-      );
     },
-    [availableContent, setActiveLandmarkId],
+    [setActiveLandmarkId],
   );
 
   useEffect(() => {
@@ -210,11 +211,15 @@ const LandmarkManagement = () => {
     if (activeLandmark) selectLandmark(activeLandmark);
   }, [activeLandmarkId, isCreatingLandmark, landmarks, pendingCreatedLandmarkId, selectLandmark, selectedLandmarkId]);
 
+  // The sidebar's active site decides which site this page shows (effect above). Only fall back
+  // to the first site when no active site is known: doing it otherwise raced the effect above on
+  // first render and switched the curator's active site whenever they opened Site Details.
   useEffect(() => {
-    if (!isCreatingLandmark && !pendingCreatedLandmarkId && !selectedLandmarkId && landmarks.length > 0) {
+    if (!isCreatingLandmark && !pendingCreatedLandmarkId && !selectedLandmarkId &&
+      !activeLandmarkId && landmarks.length > 0) {
       selectLandmark(landmarks[0]);
     }
-  }, [isCreatingLandmark, landmarks, pendingCreatedLandmarkId, selectedLandmarkId, selectLandmark]);
+  }, [activeLandmarkId, isCreatingLandmark, landmarks, pendingCreatedLandmarkId, selectedLandmarkId, selectLandmark]);
 
   useEffect(() => {
     if (!pendingCreatedLandmarkId ||
@@ -235,7 +240,6 @@ const LandmarkManagement = () => {
     setSelectedLandmarkId("");
     setDraftCoords(null);
     setFormStatus("Unpublished");
-    setSelectedContentIds([]);
     setImageFile(null);
     setForm({
       name: "",
@@ -249,6 +253,55 @@ const LandmarkManagement = () => {
     });
     setPageError("");
     setPageNotice("");
+  };
+
+  const siteOnHold = isLandmarkOnHold(targetLandmark);
+
+  const requestHoldReview = async () => {
+    if (!institutionId || !selectedLandmark || !isLandmarkOnHold(selectedLandmark)) return;
+    setRequestingHoldReview(true);
+    setPageError("");
+    setPageNotice("");
+    const landmarkRef = doc(db, "landmarks", selectedLandmark.id);
+    const requestedBy = getAuth().currentUser?.uid || null;
+    try {
+      await runTransaction(db, async (transaction) => {
+        const current = await transaction.get(landmarkRef);
+        if (!current.exists() || current.data().institutionId !== institutionId || !isLandmarkOnHold(current.data())) {
+          throw new Error("This site is no longer on hold. Refresh the page to see its current status.");
+        }
+        transaction.update(landmarkRef, {
+          holdReviewRequestedAt: serverTimestamp(),
+          holdReviewRequestedBy: requestedBy,
+        });
+      });
+      setLandmarks((current) =>
+        current.map((item) =>
+          item.id === selectedLandmark.id
+            ? { ...item, holdReviewRequestedAt: new Date(), holdReviewRequestedBy: requestedBy }
+            : item,
+        ),
+      );
+      try {
+        await writeAuditLog({
+          actorId: requestedBy,
+          actorRole: "institution",
+          action: "landmark.hold_review_requested",
+          entityType: "landmark",
+          entityId: selectedLandmark.id,
+          metadata: { institutionId, landmarkName: selectedLandmark.landmarkName || "" },
+          throwOnFailure: true,
+        });
+      } catch (auditError) {
+        console.error("Site marked ready for review, but its activity record could not be written:", auditError);
+      }
+      setPageNotice("Marked ready for review. A System Admin will check the site and reactivate it.");
+    } catch (error) {
+      console.error("Unable to mark the site ready for review:", error);
+      setPageError(formatErrorDetail(error, "Unable to mark this site ready for review."));
+    } finally {
+      setRequestingHoldReview(false);
+    }
   };
 
   const savedReadiness = evaluateLandmarkReadiness(targetLandmark, { contents: allContent, pois });
@@ -277,6 +330,9 @@ const LandmarkManagement = () => {
         const current = await transaction.get(landmarkRef);
         if (!current.exists() || current.data().institutionId !== institutionId) {
           throw new Error("This landmark changed. Refresh before updating its status.");
+        }
+        if (isPublished && isLandmarkOnHold(current.data())) {
+          throw new Error("A System Admin put this site on hold. Only a System Admin can make it visible again.");
         }
         if (isPublished) {
           const landmark = { ...current.data(), id: current.id };
@@ -348,6 +404,10 @@ const LandmarkManagement = () => {
   };
 
   const handleSavePinLocation = async () => {
+    if (curatorCannotEditAdminFields) {
+      setPageError("Only System Admins can move a site's map pin.");
+      return;
+    }
     if (!institutionId || !selectedLandmarkId || !draftCoords) {
       setPageError("Select a landmark and choose a pin position first.");
       return;
@@ -414,8 +474,10 @@ const LandmarkManagement = () => {
     const name = form.name.trim();
     const description = form.description.trim();
     const address = form.address.trim();
-    if (!name || !description) {
-      setPageError("Enter both a landmark name and description.");
+    if (!description || (!name && !curatorCannotEditAdminFields)) {
+      setPageError(
+        curatorCannotEditAdminFields ? "Enter a site description." : "Enter both a landmark name and description.",
+      );
       return;
     }
     if (
@@ -438,13 +500,11 @@ const LandmarkManagement = () => {
       return;
     }
 
-    const nextContentIds = selectedContentIds.filter((contentId) =>
-      availableContent.some((item) => item.id === contentId),
-    );
+    // Content is linked to the site automatically when it is created in Information Management,
+    // so Site Details only reads the site's saved links and never rewrites them.
     const nextReadiness = creating ? null : evaluateLandmarkReadiness(selectedLandmark, {
       contents: allContent,
       pois,
-      overrideLandmarkContentIds: nextContentIds,
       overrideName: name,
       overrideDescription: description,
       overrideCoords: draftCoords,
@@ -457,14 +517,27 @@ const LandmarkManagement = () => {
       return;
     }
 
-    const assignmentLimitError = getContentAssignmentLimitError(
-      "Landmark",
-      nextContentIds,
-      availableContent,
-    );
-    if (assignmentLimitError) {
-      setPageError(assignmentLimitError);
-      return;
+    if (!creating && formStatus === "Published") {
+      // A System Admin may have put the site on hold since this page loaded. Saving the old
+      // "Published" status would make it visible again, so check before writing.
+      let latest;
+      try {
+        latest = await getDoc(doc(db, "landmarks", selectedLandmarkId));
+      } catch (holdCheckError) {
+        console.error("Unable to check the site's hold status before saving:", holdCheckError);
+        setPageError(formatErrorDetail(holdCheckError, "Unable to check this site's status. Try saving again."));
+        return;
+      }
+      if (isLandmarkOnHold(latest.data())) {
+        setFormStatus(HELD_LANDMARK_STATUS);
+        setLandmarks((current) =>
+          current.map((item) => (item.id === selectedLandmarkId ? { ...item, ...latest.data(), id: item.id } : item)),
+        );
+        setPageError(
+          "A System Admin put this site on hold, so it stays hidden from visitors. Your changes aren't saved yet; save again to keep them.",
+        );
+        return;
+      }
     }
 
     setSaving(true);
@@ -508,7 +581,7 @@ const LandmarkManagement = () => {
             imageFileName: uploadedImage.fileName,
             imageFileType: uploadedImage.fileType,
           } : {}),
-          contentIds: nextContentIds,
+          contentIds: [],
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -518,23 +591,25 @@ const LandmarkManagement = () => {
         setSelectedLandmarkId(createdLandmark.id);
       } else {
         const isPublished = formStatus === "Published";
+        // Curators never write the admin-managed fields, so a stale form can't undo a System Admin's
+        // rename, address change, or pin move.
+        const adminManagedUpdates = curatorCannotEditAdminFields
+          ? {}
+          : { landmarkName: name, address, ...coordUpdates };
         await updateDoc(doc(db, "landmarks", selectedLandmarkId), {
-          landmarkName: name,
+          ...adminManagedUpdates,
           description,
           info: { description },
-          address,
           dayPassPriceCentavos: form.dayPassPriceCentavos === ""
             ? null
             : Math.round(Number(form.dayPassPriceCentavos) * 100),
           status: formStatus,
           isPublished,
           ...(isPublished ? { publishedAt: serverTimestamp() } : { publishedAt: null }),
-          ...coordUpdates,
           imageUrl: uploadedImage?.url || form.imageUrl,
           imageStoragePath: uploadedImage?.storagePath || form.imageStoragePath,
           imageFileName: uploadedImage?.fileName || form.imageFileName,
           imageFileType: uploadedImage?.fileType || form.imageFileType,
-          contentIds: nextContentIds,
           updatedAt: serverTimestamp(),
         });
         landmarkSaved = true;
@@ -623,10 +698,7 @@ const LandmarkManagement = () => {
   const landmarkPois = targetLandmark
     ? pois.filter((poi) => poi.landmarkId === targetLandmark.id)
     : [];
-  const activeContentIds =
-    targetLandmark && selectedLandmarkId === targetLandmark.id
-      ? selectedContentIds
-      : targetLandmark?.contentIds || [];
+  const activeContentIds = Array.isArray(targetLandmark?.contentIds) ? targetLandmark.contentIds : [];
   const linkedContentItems = activeContentIds
     .map((id) => allContent.find((item) => item.id === id))
     .filter(Boolean);
@@ -654,7 +726,6 @@ const LandmarkManagement = () => {
               disabled={saving}
               onClick={() => {
                 setIsCreatingLandmark(false);
-                setSelectedContentIds([]);
                 const activeLandmark = landmarks.find((item) => item.id === activeLandmarkId);
                 if (activeLandmark) selectLandmark(activeLandmark);
               }}
@@ -718,18 +789,61 @@ const LandmarkManagement = () => {
                   fontWeight: 700,
                   padding: "3px 10px",
                   borderRadius: 999,
-                  background: currentEffectiveStatus === "Published" ? "rgba(74,222,128,0.18)" : "rgba(251,191,36,0.18)",
-                  color: currentEffectiveStatus === "Published" ? "#4ade80" : "#fbbf24",
-                  border: `1px solid ${currentEffectiveStatus === "Published" ? "#4ade80" : "#fbbf24"}`,
+                  background: siteOnHold
+                    ? "rgba(248,113,113,0.18)"
+                    : currentEffectiveStatus === "Published" ? "rgba(74,222,128,0.18)" : "rgba(251,191,36,0.18)",
+                  color: siteOnHold ? "#f87171" : currentEffectiveStatus === "Published" ? "#4ade80" : "#fbbf24",
+                  border: `1px solid ${siteOnHold ? "#f87171" : currentEffectiveStatus === "Published" ? "#4ade80" : "#fbbf24"}`,
                 }}
               >
-                {currentEffectiveStatus === "Published" ? "PUBLISHED" : "NOT PUBLISHED"}
+                {siteOnHold ? "ON HOLD" : currentEffectiveStatus === "Published" ? "PUBLISHED" : "NOT PUBLISHED"}
               </span>
             </div>
 
             <div style={{ fontSize: 16, fontWeight: 600, color: "#fff" }}>
               {targetLandmark.landmarkName || targetLandmark.institutionName || "Selected Landmark"}
             </div>
+
+            {siteOnHold && (
+              <div
+                role="note"
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: 10,
+                  border: "1px solid rgba(248, 113, 113, 0.45)",
+                  background: "rgba(248, 113, 113, 0.08)",
+                  color: "#fecaca",
+                  fontSize: 13.5,
+                  lineHeight: 1.5,
+                }}
+              >
+                <strong>A System Admin put this site on hold.</strong>
+                {targetLandmark.holdReason && (
+                  <span style={{ display: "block", marginTop: 4 }}>Their note: {targetLandmark.holdReason}</span>
+                )}
+                <span style={{ display: "block", marginTop: 4 }}>
+                  Visitors can&apos;t see it, but you and your Model Creator can still open it on your phones for
+                  testing. Make the changes, then mark it ready for review. Only a System Admin can make it visible again.
+                </span>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 8 }}>
+                  <button
+                    type="button"
+                    className={commonStyles.btnOutline}
+                    disabled={requestingHoldReview || !selectedLandmarkId}
+                    onClick={requestHoldReview}
+                  >
+                    {requestingHoldReview
+                      ? "Sending..."
+                      : targetLandmark.holdReviewRequestedAt ? "Mark ready again" : "Mark ready for review"}
+                  </button>
+                  {targetLandmark.holdReviewRequestedAt && (
+                    <small style={{ color: "#86efac" }}>
+                      Marked ready {formatHoldDate(targetLandmark.holdReviewRequestedAt)}. Waiting for a System Admin.
+                    </small>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 13 }}>
               <span style={{ color: savedReadiness.hasInfo ? "#4ade80" : "#f87171" }}>
@@ -774,12 +888,14 @@ const LandmarkManagement = () => {
               <button
                 type="button"
                 className={commonStyles.btnPrimary}
-                disabled={!selectedLandmarkId || updatingStatus || saving || !savedReadiness.canPublish}
+                disabled={!selectedLandmarkId || updatingStatus || saving || !savedReadiness.canPublish || siteOnHold}
                 onClick={() => applyLandmarkPublishStatus("Published")}
                 title={
-                  savedReadiness.canPublish
-                    ? "Publish this landmark to Firestore"
-                    : `Missing: ${savedReadiness.missing.join("; ")}`
+                  siteOnHold
+                    ? "On hold: only a System Admin can make this site visible again."
+                    : savedReadiness.canPublish
+                      ? "Publish this landmark to Firestore"
+                      : `Missing: ${savedReadiness.missing.join("; ")}`
                 }
               >
                 {updatingStatus ? "Validating..." : "Validate and publish site"}
@@ -790,7 +906,9 @@ const LandmarkManagement = () => {
       )}
 
       <p style={{ color: "#999", margin: "0 0 20px", fontSize: 14 }}>
-        Review this site’s details, attach published visitor information, set its day-pass price, and adjust its map location.
+        {curatorCannotEditAdminFields
+          ? "Review this site’s details, attach published visitor information, and set its day-pass price."
+          : "Review this site’s details, attach published visitor information, set its day-pass price, and adjust its map location."}
       </p>
 
       <div
@@ -827,12 +945,19 @@ const LandmarkManagement = () => {
             </small>
           )}
 
+          {curatorCannotEditAdminFields && (
+            <p style={{ color: "#a8a29e", margin: 0, fontSize: 13 }}>
+              The site name, address, and map location are set by your System Admin. Contact them if any of
+              these need to change.
+            </p>
+          )}
           <input
             className={commonStyles.formControl}
             placeholder="Site name"
             value={form.name}
             onChange={(e) => updateField("name", e.target.value)}
             readOnly={curatorCannotEditAdminFields}
+            style={curatorCannotEditAdminFields ? adminManagedFieldStyle : undefined}
             aria-label="Site name"
             required
           />
@@ -849,14 +974,16 @@ const LandmarkManagement = () => {
             />
           </label>
           <label htmlFor="landmark-address" style={{ color: "#fff", display: "grid", gap: 6 }}>
-            Address or location (optional)
+            {curatorCannotEditAdminFields ? "Address or location" : "Address or location (optional)"}
             <input
               id="landmark-address"
               className={commonStyles.formControl}
               type="text"
-              placeholder="e.g. 123 Main Street, Cebu City"
+              placeholder={curatorCannotEditAdminFields ? "No address set" : "e.g. 123 Main Street, Cebu City"}
               value={form.address}
               onChange={(event) => updateField("address", event.target.value)}
+              readOnly={curatorCannotEditAdminFields}
+              style={curatorCannotEditAdminFields ? adminManagedFieldStyle : undefined}
             />
           </label>
           <label htmlFor="landmark-day-pass-price" style={{ color: "#fff", display: "grid", gap: 6 }}>
@@ -931,57 +1058,6 @@ const LandmarkManagement = () => {
                   background: "#111",
                 }}
               />
-            )}
-          </div>
-
-          <div style={{ padding: 12, borderRadius: 10, background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)" }}>
-            <label style={{ color: "#fff", display: "block", marginBottom: 4 }}>Assign Existing Landmark Content (Area: Landmark)</label>
-            <small style={{ display: "block", color: "#888", marginBottom: 8 }}>
-              Must include Landmark-area Information, Quiz, Fun Fact, and VR model (up to 1 Information, 1 Quiz, and 1 VR model per Landmark; Fun Facts are unlimited).
-            </small>
-            {availableContent.length === 0 ? (
-              <small style={{ color: "#888" }}>No Landmark-area content found.</small>
-            ) : (
-              availableContent.map((item) => {
-                const isSelected = selectedContentIds.includes(item.id);
-                const limitError = isSelected
-                  ? ""
-                  : getContentAssignmentLimitError("Landmark", [...selectedContentIds, item.id], availableContent);
-                return (
-                  <div key={item.id} style={{ padding: "4px 0" }}>
-                    <button
-                      type="button"
-                      className={isSelected ? commonStyles.btnPrimary : commonStyles.btnOutline}
-                      aria-pressed={isSelected}
-                      disabled={Boolean(limitError)}
-                      onClick={() => {
-                        const nextIds = selectedContentIds.includes(item.id)
-                          ? selectedContentIds.filter((id) => id !== item.id)
-                          : [...selectedContentIds, item.id];
-                        setSelectedContentIds(nextIds);
-                        const nextCheck = evaluateLandmarkReadiness(selectedLandmark, {
-                          contents: allContent,
-                          pois,
-                          overrideLandmarkContentIds: nextIds,
-                          overrideName: form.name,
-                          overrideDescription: form.description,
-                          overrideCoords: draftCoords,
-                        });
-                        if (!nextCheck.canPublish && formStatus === "Published") {
-                          setFormStatus("Unpublished");
-                        }
-                      }}
-                      style={{ width: "100%", textAlign: "left", display: "flex", justifyContent: "space-between", gap: 10 }}
-                    >
-                      <span>{item.title} ({item.type} · Landmark)</span>
-                      <span>{isSelected ? "Assigned · Remove" : "Add"}</span>
-                    </button>
-                    {limitError && (
-                      <small style={{ display: "block", color: "#fbbf24", marginTop: 4 }}>{limitError}</small>
-                    )}
-                  </div>
-                );
-              })
             )}
           </div>
 

@@ -23,6 +23,7 @@ import EmailAction from "./pages/auth/EmailAction";
 import AdminDashboard from "./pages/admin/AdminHome";
 import UserManagement from "./pages/admin/UserManagement";
 import ActivityLogs from "./pages/admin/ActivityLogs";
+import Revenue from "./pages/admin/Revenue";
 import AdminContentView from "./pages/admin/ContentView";
 import Settings from "./pages/CommonSettings";
 import MapSystem from "./pages/admin/MapSystem";
@@ -105,6 +106,7 @@ function AppRoutes() {
         <Route path="users" element={<UserManagement />} />
         <Route path="content" element={<AdminPageUnavailableToSuperAdmin><AdminContentView /></AdminPageUnavailableToSuperAdmin>} />
         <Route path="tours" element={<Navigate to="/admin/dashboard" replace />} />
+        <Route path="revenue" element={<AdminPageUnavailableToSuperAdmin><Revenue /></AdminPageUnavailableToSuperAdmin>} />
         <Route path="activity-logs" element={<ActivityLogs />} />
         <Route path="settings" element={<Settings adminMode />} />
       </Route>

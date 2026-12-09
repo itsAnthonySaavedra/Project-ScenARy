@@ -1,0 +1,56 @@
+.workspace {
+  max-width: 76rem;
+  margin-inline: auto;
+  padding: clamp(1rem, 3vw, 2rem);
+  color: var(--color-text, #eee);
+}
+
+.context, .card, .receipt {
+  margin-block: 1rem;
+  border: 1px solid var(--color-border, #38312a);
+  border-radius: .875rem;
+  background: var(--color-surface, #191815);
+  padding: clamp(1rem, 2vw, 1.5rem);
+}
+
+.context { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem; }
+.context label, .field { display: grid; gap: .4rem; min-width: 0; }
+.context label { flex: 1 1 14rem; }
+.card h2, .receipt h2 { margin: 0 0 .625rem; }
+.card p { margin-block: .5rem; }
+.card a, .receipt a, .steps a { color: #f3d16f; }
+.stack { display: grid; gap: 1.125rem; }
+.steps { display: flex; flex-wrap: wrap; gap: .65rem 1.5rem; padding-inline-start: 1.45rem; margin-block: 1.25rem; }
+.steps li { padding-inline-start: .15rem; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: .625rem; }
+.muted { color: var(--color-text-muted, #bcb3a5); }
+.file { max-width: 100%; font: inherit; }
+.file::file-selector-button { margin-inline-end: .6rem; padding: .55rem .8rem; cursor: pointer; font: inherit; }
+.inlineHelp { border-block-start: 1px solid var(--color-border, #38312a); padding-block-start: .7rem; }
+.inlineHelp summary, .references summary { cursor: pointer; color: #f3d16f; font-weight: 600; }
+.inlineHelp summary:focus-visible, .references summary:focus-visible, .steps a:focus-visible { outline: 2px solid #f3d16f; outline-offset: 4px; }
+.blockers { border-inline-start: 3px solid #e6b94c; background: #2b2315; padding: .7rem 1rem; }
+.blockers ul { padding-inline-start: 1.2rem; margin: .35rem 0 0; }
+.textureWarning { border-inline-start: 3px solid #e6b94c; padding-inline-start: .8rem; color: #f3d16f; }
+.error { color: #fecaca; }
+.receipt { border-color: #386e4e; }
+.details { display: grid; grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr); gap: .45rem .9rem; margin: .7rem 0 1rem; }
+.details dt { font-weight: 600; }
+.details dd { margin: 0; overflow-wrap: anywhere; }
+.workspace [id] { scroll-margin-block-start: 5rem; }
+.discussionPanel {
+  position: fixed;
+  inset: auto 1rem 1rem auto;
+  z-index: 100;
+  width: min(32rem, calc(100% - 2rem));
+  max-height: 76vh;
+  overflow: auto;
+  padding: 1rem;
+  background: var(--color-surface, #191815);
+  border: 1px solid #645326;
+  border-radius: .875rem;
+  box-shadow: 0 1rem 3rem #0009;
+}
+.discussionPanel[hidden] { display: none; }
+.discussionHeader { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-bottom: .75rem; }
+.practicePreview model-viewer { height: clamp(11rem, 27vh, 19rem); }

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { collection, addDoc, getDocs, onSnapshot, query, where, serverTimestamp, doc, getDoc, updateDoc, deleteDoc, deleteField } from "firebase/firestore";
+import { collection, addDoc, getDocs, onSnapshot, query, where, serverTimestamp, doc, getDoc, updateDoc, deleteField, writeBatch } from "firebase/firestore";
 import { getAuth, onAuthStateChanged } from "firebase/auth";
 import { QRCodeCanvas } from "qrcode.react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -7,7 +7,6 @@ import commonStyles from "../../components/common/Common.module.css";
 import tableStyles from "../../components/common/Tables.module.css";
 import PageHeader from "../../components/common/PageHeader";
 import PoiContentModal from "../../components/common/PoiContentModal";
-import LandmarkDiscussion from "../../components/common/LandmarkDiscussion";
 import ContentPreview from "../../components/common/ContentPreview";
 import Modal from "../../components/common/Modal";
 import { db } from "../../lib/firebase";
@@ -27,15 +26,11 @@ import {
 } from "../../lib/contentQuality";
 import { writeAuditLog } from "../../lib/auditLog";
 import { deleteStorageFile, uploadStorageFile } from "../../lib/storageUpload";
-import {
-  createPoiCatalog,
-  downloadPoiCatalog,
-  hasCompletePoiCatalogCoverage,
-} from "../../lib/poiCatalog";
 import { getFirebaseErrorMessage } from "../../lib/firebaseErrorMessage";
 import { useOptionalActiveLandmark } from "../../context/ActiveLandmarkContext";
 import { findOtherPoiAssignment } from "../../lib/poiContentAssignments";
 import { getPoiPublishBlockers } from "../../lib/poiPublishing";
+import { findStoragePaths } from "../../lib/landmarkAttachments";
 
 const getPoiPublishStatus = (poi) => isPoiPublished(poi) ? "Published" : "Unpublished";
 
@@ -81,7 +76,10 @@ const POIManagement = ({ adminMode = false }) => {
   const [formError, setFormError] = useState("");
   const [poiLoadError, setPoiLoadError] = useState("");
   const [contentLoadError, setContentLoadError] = useState("");
-  const [poiExportError, setPoiExportError] = useState("");
+  const [publishingPoiId, setPublishingPoiId] = useState("");
+  const [pendingPoiRemoval, setPendingPoiRemoval] = useState(null);
+  const [removingPoi, setRemovingPoi] = useState(false);
+  const [poiRemovalError, setPoiRemovalError] = useState("");
   const poiLoadVersion = useRef(0);
   const handledEditRoute = useRef("");
   const imageInputRef = useRef(null);
@@ -99,7 +97,6 @@ const POIManagement = ({ adminMode = false }) => {
   const loadData = useCallback(async (id) => {
     const version = ++poiLoadVersion.current;
     setPoiLoadError("");
-    setPoiExportError("");
     setLoading(true);
     if (!id) {
       setLandmarks([]);
@@ -150,17 +147,6 @@ const POIManagement = ({ adminMode = false }) => {
       },
     );
   }, [institutionId]);
-
-  const exportPoiList = (catalog) => {
-    if (poiLoadError || !catalog?.pois.length) return;
-    setPoiExportError("");
-    try {
-      downloadPoiCatalog(catalog);
-    } catch (error) {
-      console.error("Unable to start POI export:", error);
-      setPoiExportError("Couldn't start the Points of Interest download. Check browser downloads and try Export Points of Interest for Unity again.");
-    }
-  };
 
   useEffect(() => onAuthStateChanged(getAuth(), async (user) => {
     if (!user) {
@@ -388,27 +374,117 @@ const POIManagement = ({ adminMode = false }) => {
     setSearchParams,
   ]);
 
-  const removePoi = async (poi) => {
-    if (adminMode) return;
-    if (!window.confirm(`Remove ${poi.name}?`)) return;
+  // Same checklist the edit form uses, applied to a saved point of interest in the list.
+  const getListedPoiBlockers = (poi, poiContents = contents) => {
+    const contentIds = Array.isArray(poi.contentIds) ? poi.contentIds : [];
+    const landmark = landmarks.find((item) => item.id === poi.landmarkId);
+    return getPoiPublishBlockers({
+      readiness: evaluatePoiReadiness(contentIds, poiContents),
+      contentIds,
+      contents: poiContents,
+      hasReferenceImage: Boolean(poi.imageUrl || poi.markerImageUrl),
+      hasSiteQr: Boolean(landmark?.poiQrCode || poi.qrCode),
+      markerWidthMeters: poi.markerWidthMeters,
+    });
+  };
+
+  const publishPoi = async (poi) => {
+    if (adminMode || publishingPoiId) return;
+    setPublishingPoiId(poi.id);
+    setFormError("");
     try {
-      await deleteDoc(doc(db, "pois", poi.id));
+      // Re-check against the saved point of interest, not what this page loaded earlier.
+      const snapshot = await getDoc(doc(db, "pois", poi.id));
+      if (!snapshot.exists()) throw new Error("This point of interest no longer exists.");
+      const latestPoi = { ...snapshot.data(), id: snapshot.id };
+      if (latestPoi.institutionId !== institutionId) {
+        throw new Error("You can only publish points of interest at your own institution.");
+      }
+      const blockers = getListedPoiBlockers(latestPoi);
+      if (blockers.length > 0) {
+        throw new Error(`${latestPoi.name || "This point of interest"} is not ready to publish: ${blockers.join(" ")}`);
+      }
+      await updateDoc(doc(db, "pois", poi.id), {
+        status: "Published",
+        isPublished: true,
+        updatedAt: serverTimestamp(),
+      });
+      try {
+        await writeAuditLog({
+          actorId: getAuth().currentUser?.uid,
+          actorRole: "institution",
+          action: "poi.updated",
+          entityType: "poi",
+          entityId: poi.id,
+          metadata: {
+            institutionId,
+            landmarkId: latestPoi.landmarkId,
+            name: latestPoi.name || "",
+            status: "Published",
+          },
+          throwOnFailure: true,
+        });
+      } catch (auditError) {
+        console.error("Point of interest was published, but its audit record could not be written:", auditError);
+        setFormError("Point of interest published, but its activity record could not be written.");
+      }
+      await loadData(institutionId);
+    } catch (error) {
+      console.error("Unable to publish point of interest:", error);
+      setFormError(getFirebaseErrorMessage(error, "Unable to publish this point of interest. Please try again."));
+    } finally {
+      setPublishingPoiId("");
+    }
+  };
+
+  // A point of interest's own Information, Fun Fact and Quiz can't be attached anywhere else,
+  // so removing the point removes them too (and every uploaded file they point at).
+  const getPoiAttachedContent = (poi) => {
+    const linkedIds = new Set(Array.isArray(poi.contentIds) ? poi.contentIds : []);
+    return contents.filter((item) =>
+      item.institutionId === (poi.institutionId || institutionId) &&
+      (linkedIds.has(item.id) || item.targetId === poi.id),
+    );
+  };
+
+  const removePoi = (poi) => {
+    if (adminMode) return;
+    setPoiRemovalError("");
+    setPendingPoiRemoval({ poi, content: getPoiAttachedContent(poi) });
+  };
+
+  const cancelPoiRemoval = useCallback(() => {
+    if (removingPoi) return;
+    setPendingPoiRemoval(null);
+    setPoiRemovalError("");
+  }, [removingPoi]);
+
+  const confirmPoiRemoval = async () => {
+    if (!pendingPoiRemoval || removingPoi) return;
+    const { poi, content } = pendingPoiRemoval;
+    setRemovingPoi(true);
+    setPoiRemovalError("");
+    try {
+      const batch = writeBatch(db);
+      content.forEach((item) => batch.delete(doc(db, "content", item.id)));
+      batch.delete(doc(db, "pois", poi.id));
+      await batch.commit();
     } catch (error) {
       console.error("Unable to remove POI:", error);
-      setFormError(
+      setPoiRemovalError(
         getFirebaseErrorMessage(error, "Unable to remove the point of interest. Please try again."),
       );
+      setRemovingPoi(false);
       return;
     }
+
     const warnings = [];
-    const imagePaths = [...new Set([poi.imageStoragePath, poi.markerStoragePath].filter(Boolean))];
-    for (const storagePath of imagePaths) {
-      try {
-        await deleteStorageFile(storagePath);
-      } catch (error) {
-        console.error("POI was removed but its reference image could not be deleted:", error);
-        warnings.push("Its reference image could not be deleted from storage.");
-      }
+    const storagePaths = [...findStoragePaths([poi, ...content])];
+    const results = await Promise.allSettled(storagePaths.map((path) => deleteStorageFile(path)));
+    const failedFiles = storagePaths.filter((_, index) => results[index].status === "rejected");
+    if (failedFiles.length) {
+      console.error("POI was removed but some uploaded files could not be deleted:", failedFiles);
+      warnings.push(`${failedFiles.length} uploaded file(s) could not be deleted from storage.`);
     }
     try {
       await writeAuditLog({
@@ -417,7 +493,13 @@ const POIManagement = ({ adminMode = false }) => {
         action: "poi.deleted",
         entityType: "poi",
         entityId: poi.id,
-        metadata: { institutionId: poi.institutionId || institutionId, name: poi.name || "" },
+        metadata: {
+          institutionId: poi.institutionId || institutionId,
+          landmarkId: poi.landmarkId || null,
+          name: poi.name || "",
+          deletedContentTitles: content.map((item) => item.title || item.type || "Untitled"),
+          deletedFileCount: storagePaths.length - failedFiles.length,
+        },
         throwOnFailure: true,
       });
     } catch (error) {
@@ -425,6 +507,8 @@ const POIManagement = ({ adminMode = false }) => {
       warnings.push("Its activity record could not be written.");
     }
     if (selectedPoiId === poi.id) resetForm();
+    setRemovingPoi(false);
+    setPendingPoiRemoval(null);
     await loadData(institutionId);
     if (warnings.length) {
       setFormError(`Point of interest removed. ${warnings.join(" ")}`);
@@ -755,7 +839,6 @@ const POIManagement = ({ adminMode = false }) => {
       <button type="button" className={commonStyles.btnOutline} onClick={() => loadData(institutionId)}>Retry loading points of interest</button>
     </div>}
     {contentLoadError && <div role="alert" style={{ color: "#fbbf24", marginBottom: 16 }}>{contentLoadError}</div>}
-    {poiExportError && <div role="alert" style={{ color: "#fbbf24", marginBottom: 16 }}>{poiExportError}</div>}
     <p style={{ color: "#999", margin: "0 0 18px" }}>Points of interest belong to the selected site. The same site QR code can open all of its points of interest.</p>
     {adminMode && <div style={{ maxWidth: 420, marginBottom: 20 }}>
       <label htmlFor="poi-institution-select" style={{ display: "block", color: "#fff", marginBottom: 8 }}>Select institution</label>
@@ -931,7 +1014,7 @@ const POIManagement = ({ adminMode = false }) => {
                 Publish only after the combined photo reference, plaque width, and all three published content types are ready.
               </small>
             </div>
-            <label htmlFor="poi-image" style={{ color: "#fff" }}>Photo reference for finding this stop and plaque/AR tracking (required to publish)</label>
+            <label htmlFor="poi-image" style={{ color: "#fff" }}>Photo reference for finding this POI and its plaque or AR tracking target (required to publish)</label>
             <input
               ref={imageInputRef}
               id="poi-image"
@@ -1019,75 +1102,9 @@ const POIManagement = ({ adminMode = false }) => {
                   Still needed to publish: {publicationBlockers.join(" ")}
                 </small>
               )}
-              {availableContent.length === 0 ? (
-                <small style={{ color: "#888" }}>
-                  No existing point-of-interest content is available to attach. Create the required item from this point of interest’s Create button.
-                </small>
-              ) : contents.filter((item) =>
-                getContentScope(item) === "POI" &&
-                (adminMode || ["Information", "Fun Fact", "Quiz"].includes(normalizeContentType(item.type))),
-              ).map((item) => {
-                const isSelected = selectedContentIds.includes(item.id);
-                const assignedPoi = findOtherPoiAssignment(item, pois, selectedPoiId || "");
-                if (assignedPoi && !isSelected) {
-                  return (
-                    <p key={item.id} style={{ margin: "6px 0", color: "#888" }}>
-                      {item.title} ({item.type}) · Already assigned to {assignedPoi.name || "another point of interest"}
-                    </p>
-                  );
-                }
-                const limitError = isSelected
-                  ? ""
-                  : getContentAssignmentLimitError(
-                    "POI",
-                    [...selectedContentIds, item.id],
-                    availableContent,
-                  );
-                return (
-                  <div key={item.id} style={{ padding: "4px 0" }}>
-                    <button
-                      type="button"
-                      className={isSelected ? commonStyles.btnPrimary : commonStyles.btnOutline}
-                      aria-pressed={isSelected}
-                      disabled={Boolean(limitError)}
-                      title={limitError || undefined}
-                      onClick={() => {
-                        const nextIds = selectedContentIds.includes(item.id)
-                          ? selectedContentIds.filter((id) => id !== item.id)
-                          : [...selectedContentIds, item.id];
-                        setSelectedContentIds(nextIds);
-                        const nextReadiness = evaluatePoiReadiness(nextIds, contents);
-                        const nextBlockers = getPoiPublishBlockers({
-                          readiness: nextReadiness,
-                          contentIds: nextIds,
-                          contents,
-                          hasReferenceImage,
-                          hasSiteQr,
-                          markerWidthMeters: form.markerWidthMeters,
-                        });
-                        if (nextBlockers.length > 0 && form.status === "Published") {
-                          updateField("status", "Unpublished");
-                        }
-                      }}
-                      style={{ width: "100%", textAlign: "left", display: "flex", justifyContent: "space-between", gap: 10 }}
-                    >
-                      <span>{item.title} ({item.type})</span>
-                      <span>{isSelected ? "Assigned · Remove" : "Add"}</span>
-                    </button>
-                    {limitError && (
-                      <small style={{ display: "block", color: "#fbbf24", marginTop: 4 }}>{limitError}</small>
-                    )}
-                    {selectedPoiId && (
-                      <Link
-                        to={`/institution/content?poiId=${encodeURIComponent(selectedPoiId)}&contentId=${encodeURIComponent(item.id)}`}
-                        style={{ display: "inline-block", marginTop: 4, color: "#f3d16f", fontSize: 12 }}
-                      >
-                        Edit this item in Information Management
-                      </Link>
-                    )}
-                  </div>
-                );
-              })}
+              <small style={{ display: "block", color: "#888" }}>
+                Content is created from the Create buttons in the list below and attached to this point of interest automatically.
+              </small>
             </div>
             <button className={commonStyles.btnPrimary} disabled={saving || !hasSiteQr}>{saving ? "Saving..." : selectedPoiId ? "Save point-of-interest changes" : "Save point of interest"}</button>
             {selectedPoiId && <button type="button" className={commonStyles.btnCancel} onClick={resetForm}>Cancel Edit</button>}
@@ -1099,12 +1116,6 @@ const POIManagement = ({ adminMode = false }) => {
           const unfinishedPoiCount = landmarkPois.filter(
             (poi) => !isPoiReadyForFloorPlan(poi, contents),
           ).length;
-          const catalog = createPoiCatalog(institutionId, landmark, landmarkPois, contents, { includeDrafts: true });
-          const canSharePoiCatalog = hasCompletePoiCatalogCoverage(
-            catalog,
-            landmarkPois,
-            landmark.id,
-          );
           const sharedQr = landmark.poiQrCode || landmarkPois[0]?.qrCode || "";
           return <div key={landmark.id} style={{ padding: 16, border: "1px solid #333", borderRadius: 10, marginBottom: 16, background: "#111827" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 12 }}>
@@ -1117,33 +1128,6 @@ const POIManagement = ({ adminMode = false }) => {
             {!sharedQr && !adminMode ? (
               <button type="button" className={commonStyles.btnOutline} onClick={() => generateLandmarkPoiQr(landmark.id)} style={{ marginBottom: 12 }}>Generate site QR code</button>
             ) : null}
-            <div style={{ marginBottom: 12 }}>
-              <button type="button" className={commonStyles.btnOutline} disabled={!!poiLoadError || !catalog?.pois.length}
-                onClick={() => exportPoiList(catalog)}>
-                Export Points of Interest for Unity
-              </button>
-              {!poiLoadError && !catalog?.pois.length && <div style={{ color: "#888", fontSize: 12, marginTop: 4 }}>
-                Link a point of interest to published Information, Fun Fact, or Quiz content to export it.
-              </div>}
-            </div>
-            {!adminMode && (
-              <>
-                <p role="status" style={{ color: "#d4c6a2", fontSize: 13, margin: "0 0 8px" }}>
-                  Export this site’s POI JSON, then attach that downloaded file in the discussion below. Model uploads stay locked until the current catalog is shared.
-                </p>
-                {!canSharePoiCatalog && landmarkPois.length > 0 && (
-                  <p role="status" style={{ color: "#fbbf24", fontSize: 12, margin: "0 0 8px" }}>
-                    Finish and link exportable content for every POI before sharing the catalog.
-                  </p>
-                )}
-                <LandmarkDiscussion
-                  institutionId={institutionId}
-                  landmarkId={landmark.id}
-                  landmarkName={landmark.landmarkName || landmark.institutionName}
-                  poiCatalog={canSharePoiCatalog ? catalog : null}
-                />
-              </>
-            )}
             {!adminMode && unfinishedPoiCount > 0 && (
               <p role="status" style={{ color: "#fbbf24", margin: "0 0 12px" }}>
                 {unfinishedPoiCount} point{unfinishedPoiCount === 1 ? "" : "s"} of interest still need{unfinishedPoiCount === 1 ? "s" : ""} to be completed and published before you can move on to the site map.
@@ -1284,7 +1268,24 @@ const POIManagement = ({ adminMode = false }) => {
                         )}
                       </div>
                       {!adminMode && (
-                        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                          {!isPublished && (() => {
+                            const blockers = getListedPoiBlockers(poi);
+                            const ready = blockers.length === 0;
+                            const busy = publishingPoiId === poi.id;
+                            return (
+                              <button
+                                type="button"
+                                className={commonStyles.btnPrimary}
+                                onClick={() => publishPoi(poi)}
+                                disabled={!ready || Boolean(publishingPoiId)}
+                                title={ready ? "Publish this point of interest" : `Still needed: ${blockers.join(" ")}`}
+                                style={ready ? undefined : { opacity: 0.5, cursor: "not-allowed" }}
+                              >
+                                {busy ? "Publishing…" : "Publish"}
+                              </button>
+                            );
+                          })()}
                           <button type="button" className={commonStyles.btnOutline} onClick={() => editPoi(poi)}>Edit point of interest</button>
                           <button type="button" className={commonStyles.btnCancel} onClick={() => removePoi(poi)}>Remove</button>
                         </div>
@@ -1298,6 +1299,61 @@ const POIManagement = ({ adminMode = false }) => {
         })}</div>
       </div>
     )}
+    <Modal
+      isOpen={Boolean(pendingPoiRemoval)}
+      onClose={cancelPoiRemoval}
+      title="Remove Point of Interest"
+      actions={
+        <>
+          <button type="button" className={commonStyles.btnCancel} onClick={cancelPoiRemoval} disabled={removingPoi}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className={commonStyles.btnUpdate}
+            onClick={confirmPoiRemoval}
+            disabled={removingPoi}
+            style={{ background: "#b91c1c", borderColor: "#b91c1c", color: "#fff" }}
+          >
+            {removingPoi ? "Removing…" : "Remove Forever"}
+          </button>
+        </>
+      }
+    >
+      {pendingPoiRemoval && (
+        <div style={{ color: "#d6d3d1", lineHeight: 1.55 }}>
+          {poiRemovalError && (
+            <div role="alert" style={{ color: "#fca5a5", marginBottom: "1rem" }}>{poiRemovalError}</div>
+          )}
+          <p style={{ marginTop: 0 }}>
+            Permanently remove <strong style={{ color: "#fff" }}>{pendingPoiRemoval.poi.name || "this point of interest"}</strong>{" "}
+            and everything below? <strong style={{ color: "#fca5a5" }}>This cannot be undone.</strong>
+          </p>
+          <ul style={{ margin: "0 0 1rem", paddingInlineStart: "1.2rem" }}>
+            <li>
+              Content items: <strong>{pendingPoiRemoval.content.length}</strong>
+              {pendingPoiRemoval.content.length > 0 && (
+                <ul style={{ margin: "0.25rem 0 0", paddingInlineStart: "1.2rem", color: "#a8a29e", fontSize: "0.85rem" }}>
+                  {pendingPoiRemoval.content.map((item) => (
+                    <li key={item.id}>
+                      {item.title || "Untitled"} ({normalizeContentType(item.type) || "content"}{item.status ? `, ${item.status}` : ""})
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+            <li>
+              Plaque photo:{" "}
+              <strong>{pendingPoiRemoval.poi.imageUrl || pendingPoiRemoval.poi.markerImageUrl ? "1" : "none"}</strong>
+            </li>
+            <li>Its pin on the site map</li>
+          </ul>
+          <p style={{ margin: 0, fontSize: "0.85rem", color: "#a8a29e" }}>
+            If you already shared the POI file with the Model Creator, export and share it again afterwards so it matches.
+          </p>
+        </div>
+      )}
+    </Modal>
     {previewContent && (
       <Modal
         isOpen={Boolean(previewContent)}

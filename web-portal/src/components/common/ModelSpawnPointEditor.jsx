@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import commonStyles from "./Common.module.css";
-import { createDefaultModelSpawnPoint } from "../../lib/modelSpawnPoint";
+import { createDefaultModelSpawnPoint, facingYawFromTarget } from "../../lib/modelSpawnPoint";
 import { MAX_TOUR_STOPS } from "../../lib/tourPackage.js";
 import LandmarkModelPreview from "./LandmarkModelPreview";
 
@@ -12,7 +12,7 @@ const readVector = (vector) => axes.every((axis) => Number.isFinite(vector?.[axi
 
 const ModelSpawnPointEditor = ({
   enabled, onEnabledChange, value, onChange, modelUrl, poiOptions = [], stops = [], onStopsChange,
-  onPreviewStatus, showMaterialNotice = true, disabled = false,
+  onPreviewStatus, showMaterialNotice = true, disabled = false, modelerMode = false, poiSectionId,
 }) => {
   const spawnPoint = value || createDefaultModelSpawnPoint();
   const modelViewerRef = useRef(null);
@@ -21,11 +21,12 @@ const ModelSpawnPointEditor = ({
   const [placementMessage, setPlacementMessage] = useState("");
   const [modelLoad, setModelLoad] = useState(null);
   const [poiId, setPoiId] = useState("");
-  const allowStops = false;
+  const allowStops = typeof onStopsChange === "function";
   const selectedPoi = poiOptions.find((poi) => poi.id === poiId);
+  const selectedMarker = stops.find((marker) => marker.poiId === poiId);
   const modelStatus = modelLoad?.url === modelUrl ? modelLoad.status : "loading";
   const placementActive = Boolean(!disabled && placement && placement.url === modelUrl &&
-    (placement.kind === "spawn" ? enabled : allowStops && selectedPoi));
+    (placement.kind === "stop" ? allowStops && selectedPoi : enabled));
 
   const updateAxis = (vector, axis, axisValue) => {
     onChange({
@@ -46,11 +47,27 @@ const ModelSpawnPointEditor = ({
       return;
     }
     if (placement.kind === "spawn") {
+      if (modelerMode && surfaceNormal.y < 0.45) {
+        setPlacementMessage("Choose a level ground surface for the visitor’s starting point.");
+        return;
+      }
       onChange({ ...spawnPoint, positionChosen: true, coordinateSpace: "gltf", position, surfaceNormal });
-      setPlacementMessage("Player spawn placed.");
-    } else if (stops.length < MAX_TOUR_STOPS) {
-      onStopsChange([...stops, { id: crypto.randomUUID(), poiId, position, surfaceNormal }]);
-      setPlacementMessage(`${selectedPoi.name} stop placed.`);
+      setPlacementMessage(modelerMode ? "Starting point placed. You can now set the facing direction." : "Player spawn placed.");
+    } else if (placement.kind === "facing") {
+      const yaw = facingYawFromTarget(spawnPoint.position, position);
+      if (yaw === null) {
+        setPlacementMessage("Click a spot a little farther from the starting point.");
+        return;
+      }
+      onChange({ ...spawnPoint, rotation: { ...spawnPoint.rotation, y: yaw } });
+      setPlacementMessage("Facing direction set.");
+    } else if (selectedMarker || stops.length < MAX_TOUR_STOPS) {
+      if (selectedMarker) {
+        onStopsChange(stops.map((marker) => marker.id === selectedMarker.id ? { ...marker, position, surfaceNormal } : marker));
+      } else {
+        onStopsChange([...stops, { id: crypto.randomUUID(), poiId, position, surfaceNormal }]);
+      }
+      setPlacementMessage(`POI marker placed for ${selectedPoi.name}.`);
     }
     setPlacement(null);
   };
@@ -58,8 +75,9 @@ const ModelSpawnPointEditor = ({
   const startPlacement = (kind) => {
     setPlacement({ kind, url: modelUrl });
     setPlacementMessage(kind === "spawn"
-      ? "Click the ground where the player should start."
-      : "Click where visitors should approach this stop.");
+      ? (modelerMode ? "Click the ground where visitors should start." : "Click the ground where the player should start.")
+      : kind === "facing" ? "Click ahead of the starting point to set the direction visitors face."
+        : "Click where visitors should approach this point of interest.");
   };
   const cancelPlacement = () => {
     setPlacement(null);
@@ -67,10 +85,16 @@ const ModelSpawnPointEditor = ({
   };
   const spawnPosition = formatVector(spawnPoint.position);
   const spawnNormal = formatVector(spawnPoint.surfaceNormal);
+  const heading = (Number(spawnPoint.rotation?.y) || 0) * Math.PI / 180;
+  const facingPosition = formatVector({
+    x: Number(spawnPoint.position.x) - Math.sin(heading),
+    y: Number(spawnPoint.position.y) + 0.15,
+    z: Number(spawnPoint.position.z) - Math.cos(heading),
+  });
 
-  const reportModelStatus = (status) => {
+  const reportModelStatus = (status, scene) => {
     setModelLoad({ url: modelUrl, status });
-    onPreviewStatus?.(status);
+    onPreviewStatus?.(status, scene);
   };
 
   useEffect(() => {
@@ -81,19 +105,13 @@ const ModelSpawnPointEditor = ({
       position: spawnPosition,
       normal: spawnNormal,
     });
-  }, [enabled, modelStatus, spawnPosition, spawnNormal]);
+    if (modelerMode && spawnPoint.positionChosen) {
+      modelViewer.updateHotspot({ name: "hotspot-facing", position: facingPosition });
+    }
+  }, [enabled, modelStatus, spawnPosition, spawnNormal, facingPosition, modelerMode, spawnPoint.positionChosen]);
 
-  return (
-    <fieldset style={{ minWidth: 0, border: "1px solid #444", padding: "0.9rem", margin: "1rem 0 0", color: "#ddd" }}>
-      <legend style={{ padding: "0 0.35rem", color: "#d4af37" }}>{allowStops ? "Points of interest and visitor starting point" : "Visitor starting point"}</legend>
-      <label style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-        <input type="checkbox" checked={enabled} disabled={disabled} onChange={(event) => {
-          cancelPlacement();
-          onEnabledChange(event.target.checked);
-        }} />
-        Set a spawn point for this model
-      </label>
-      {enabled && <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "0.6rem", marginTop: 10 }}>
+  const coordinateControls = (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 8rem), 1fr))", gap: "0.6rem", marginTop: 10 }}>
         {[{ key: "position", title: "Position (m)", axes, step: "0.01" }, { key: "rotation", title: "Yaw (deg)", axes: ["y"], step: "1" }].map(({ key, title, axes: vectorAxes, step }) => (
           <div key={key}>
             <strong style={{ display: "block", marginBottom: "0.35rem", fontSize: "0.8rem" }}>{title}</strong>
@@ -113,47 +131,71 @@ const ModelSpawnPointEditor = ({
             ))}
           </div>
         ))}
-      </div>}
+      </div>
+  );
+
+  return (
+    <fieldset style={{ minWidth: 0, border: "1px solid #444", padding: "0.9rem", margin: "1rem 0 0", color: "#ddd" }}>
+      <legend style={{ padding: "0 0.35rem", color: "#d4af37" }}>{allowStops ? "Visitor starting point and POI placement" : "Visitor starting point"}</legend>
+      <label style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+        <input type="checkbox" checked={enabled} disabled={disabled} onChange={(event) => {
+          cancelPlacement();
+          onEnabledChange(event.target.checked);
+        }} />
+        {modelerMode ? "Use a custom visitor starting point" : "Set a spawn point for this model"}
+      </label>
+      {enabled && (modelerMode ? <details>
+        <summary>Advanced position and rotation</summary>
+        {coordinateControls}
+      </details> : coordinateControls)}
       {(enabled || allowStops || onPreviewStatus) && modelUrl && (
         <div style={{ marginTop: "0.9rem", border: "1px solid #444", borderRadius: 8, padding: "0.75rem", background: "#151515" }}>
-          {allowStops && <div className={commonStyles.formGroup}>
-            <label htmlFor={poiFieldId}>Point of Interest</label>
+          {allowStops && <div className={commonStyles.formGroup} id={poiSectionId}>
+            <label htmlFor={poiFieldId}>Point of Interest (POI) to place</label>
             <select id={poiFieldId} className={commonStyles.formControl} value={selectedPoi?.id || ""} disabled={disabled}
               onChange={(event) => { cancelPlacement(); setPoiId(event.target.value); }}>
               <option value="">Choose a point of interest</option>
               {poiOptions.map((poi) => <option key={poi.id} value={poi.id}>{poi.name}</option>)}
             </select>
-            <small>{poiOptions.length
-              ? "Choose a point of interest, select Add point-of-interest marker, then click the model where visitors should approach it."
-              : "No points of interest are available for this site. Ask the Curator to add one and complete its content."}</small>
-            {selectedPoi && <small>{selectedPoi.contentTypes.join(", ")}</small>}
+            <small style={{ display: "block", marginBottom: 4 }}>{poiOptions.length
+              ? "Select a POI, then place its marker by clicking the preview below."
+              : "When the Curator adds a POI with ready content, it will appear here."}</small>
+            {stops.length >= MAX_TOUR_STOPS && <small>All {MAX_TOUR_STOPS} marker slots are in use. Reposition an existing marker or remove one.</small>}
           </div>}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
             {allowStops && <button type="button" className={commonStyles.btnPrimary}
-              disabled={disabled || modelStatus !== "ready" || !selectedPoi || stops.length >= MAX_TOUR_STOPS}
-              onClick={() => startPlacement("stop")}>Add point-of-interest marker</button>}
-            {enabled && <button type="button" className={commonStyles.btnOutline}
+              disabled={disabled || modelStatus !== "ready" || !selectedPoi || (!selectedMarker && stops.length >= MAX_TOUR_STOPS)}
+              onClick={() => startPlacement("stop")}>{selectedMarker ? "Reposition POI marker" : "Place POI marker"}</button>}
+            {(enabled || modelerMode) && <button type="button" className={commonStyles.btnOutline}
               disabled={disabled || modelStatus !== "ready"}
-              onClick={() => startPlacement("spawn")}>Place spawn</button>}
+              onClick={() => {
+                if (!enabled) onEnabledChange(true);
+                startPlacement("spawn");
+              }}>{modelerMode ? "Place starting point" : "Place spawn"}</button>}
+            {modelerMode && enabled && spawnPoint.positionChosen && <button type="button" className={commonStyles.btnOutline}
+              disabled={disabled || modelStatus !== "ready"}
+              onClick={() => startPlacement("facing")}>Set facing direction</button>}
             {placementActive && <button type="button" className={commonStyles.btnOutline}
               onClick={cancelPlacement}>Cancel placement</button>}
           </div>
+          {modelerMode && placementActive && <p role="status" style={{ color: "#f3d16f", margin: "0 0 .5rem" }}>{placementMessage}</p>}
           <LandmarkModelPreview
             key={modelUrl}
             viewerRef={modelViewerRef}
             src={modelUrl}
             alt="Landmark model preview"
             placementActive={placementActive}
+            minCameraOrbit={modelerMode ? "auto auto 12%" : undefined}
             showMaterialNotice={showMaterialNotice}
-            onLoad={() => reportModelStatus("ready")}
+            onLoad={(event) => reportModelStatus("ready", event.currentTarget.originalGltfJson)}
             onError={() => reportModelStatus("error")}
             onClick={handleViewerClick}
           >
-            {enabled && <button
+            {enabled && (!modelerMode || spawnPoint.positionChosen) && <button
               slot="hotspot-spawn"
               type="button"
-              aria-label="Current spawn point; click to reposition it"
-              title="Spawn point"
+              aria-label={modelerMode ? "Visitor starting point; click to reposition it" : "Current spawn point; click to reposition it"}
+              title={modelerMode ? "Visitor starting point" : "Spawn point"}
               disabled={disabled || placementActive}
               data-position={spawnPosition}
               data-normal={spawnNormal}
@@ -178,9 +220,14 @@ const ModelSpawnPointEditor = ({
             >
               <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: "#111" }} />
             </button>}
+            {modelerMode && enabled && spawnPoint.positionChosen && <span slot="hotspot-facing"
+              data-position={facingPosition} aria-label="Facing direction"
+              style={{ pointerEvents: "none", background: "#f3d16f", color: "#18130b", padding: "4px 8px", borderRadius: 6 }}>
+              Facing
+            </span>}
             {stops.map((stop, index) => (
               <span key={stop.id}
-                slot={`hotspot-stop-${stop.id}`}
+                slot={`hotspot-poi-${stop.id}`}
                 data-position={formatVector(stop.position)}
                 data-normal={formatVector(stop.surfaceNormal)}
                 style={{ pointerEvents: "none", borderRadius: "50%", padding: "4px 9px", background: "#d4af37", color: "#111", fontWeight: 700 }}>
@@ -188,11 +235,11 @@ const ModelSpawnPointEditor = ({
               </span>
             ))}
           </LandmarkModelPreview>
-          <small role="status" style={{ display: "block", minHeight: "1.1rem", marginTop: "0.45rem", color: "#d4af37" }}>
+          {!(modelerMode && placementActive) && <small role="status" style={{ display: "block", minHeight: "1.1rem", marginTop: "0.45rem", color: "#d4af37" }}>
             {modelStatus === "error" ? "This GLB could not be previewed. Check the export and choose the file again."
               : modelStatus === "loading" ? "Loading model preview…"
-                : placementMessage || "Drag to orbit and zoom in before placing a point-of-interest marker."}
-          </small>
+                : placementMessage || (modelerMode ? "Drag to orbit. Choose Place starting point when you’re ready." : "Drag to orbit and zoom in before placing a point-of-interest marker.")}
+          </small>}
           {stops.length > 0 && <ol>
             {stops.map((stop) => {
               const poi = poiOptions.find((option) => option.id === stop.poiId);

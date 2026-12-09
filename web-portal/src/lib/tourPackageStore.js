@@ -18,15 +18,12 @@ const modelLandmarkId = (item) => item.data?.landmarkId || item.data?.customData
 const modelAlreadyAssigned = (message = "This landmark already has a VR model assigned.") => Object.assign(new Error(message), {
   code: "model-already-assigned",
 });
-const assertPoiCatalogHandoff = (landmark, signature) => {
-  if (
-    !signature ||
-    landmark.poiCatalogHandoff?.landmarkId !== landmark.id ||
-    landmark.poiCatalogHandoff.signature !== signature
-  ) {
-    throw new Error("The Curator must share the current POI catalog before a model can be uploaded.");
+async function requireActiveInstitution(read, institutionId) {
+  const institution = record(await read(doc(db, "institutions", institutionId)));
+  if (!institution || institution.isActive === false) {
+    throw new Error("This institution is unavailable. Choose an active institution and review the destination again.");
   }
-};
+}
 
 async function recoverModelDraft(error, contentRef, uploaded) {
   try {
@@ -45,7 +42,6 @@ async function recoverModelDraft(error, contentRef, uploaded) {
 
 export async function savePlainModelDraft({
   landmarkId, institutionId, file, modelUrl, title, spawn, modelerUid, onProgress, revisionOf = null,
-  poiCatalogSignature,
 }) {
   const landmarkRef = doc(db, "landmarks", landmarkId);
   const contentRef = doc(collection(db, "content"));
@@ -58,18 +54,20 @@ export async function savePlainModelDraft({
     // The SDK can retry the transaction. The same draft ID already linked
     // by this operation means its first attempt finished.
     if (linked.includes(contentRef.id)) return null;
-    assertPoiCatalogHandoff(landmark, poiCatalogSignature);
+    if (modelerUid) await requireActiveInstitution(read, institutionId);
     const replaceableDraftId = landmark.vrDraftContentId;
     let replaceableDraftIds = [];
-    if (replaceableDraftId) {
+    if (isTourDocumentId(replaceableDraftId)) {
       const pointedDraft = record(await read(doc(db, "content", replaceableDraftId)));
-      if (
-        !pointedDraft ||
-        !["Rejected", "Changes Requested", "Archived"].includes(pointedDraft.status)
-      ) {
+      if (pointedDraft &&
+        !["Rejected", "Changes Requested", "Archived", "Published"].includes(pointedDraft.status)) {
         throw modelAlreadyAssigned();
       }
-      replaceableDraftIds = [replaceableDraftId];
+      if (pointedDraft && ["Rejected", "Changes Requested"].includes(pointedDraft.status) &&
+        pointedDraft.institutionId === institutionId && modelLandmarkId(pointedDraft) === landmarkId &&
+        isModelContentType(pointedDraft.type)) {
+        replaceableDraftIds = [replaceableDraftId];
+      }
     }
     const items = (await Promise.all([...new Set(linked)].map((id) => read(doc(db, "content", id)))))
       .map(record)
@@ -180,20 +178,20 @@ async function readTourReferences(manifest, read, { includeDrafts = false } = {}
 }
 
 async function assertDraftSlot(landmark, read, contentItems = []) {
-  if (contentItems.some((item) => isModelContentType(item.type) && !isTourPackage(item) &&
-    item.status === "Awaiting Curator Approval" && modelLandmarkId(item) === landmark.id &&
+  if (contentItems.some((item) => isModelContentType(item.type) &&
+    !["Archived", "Published", "Rejected", "Changes Requested"].includes(item.status) && modelLandmarkId(item) === landmark.id &&
     item.institutionId === landmark.institutionId &&
     Array.isArray(landmark.contentIds) && landmark.contentIds.includes(item.id))) {
     throw modelAlreadyAssigned("A GLB for this landmark is already awaiting Curator review.");
   }
   if (!isTourDocumentId(landmark.vrDraftContentId)) return;
   const draft = record(await read(doc(db, "content", landmark.vrDraftContentId)));
-  if (draft && isTourPackage(draft) && modelLandmarkId(draft) === landmark.id &&
-    !["Archived", "Published", "Rejected", "Changes Requested"].includes(draft.status)) {
-    throw modelAlreadyAssigned("An interactive tour is already awaiting review for this landmark.");
+  if (draft && !["Archived", "Published", "Rejected", "Changes Requested"].includes(draft.status)) {
+    throw modelAlreadyAssigned("A model is already awaiting review for this site.");
   }
   return ["Rejected", "Changes Requested"].includes(draft?.status) &&
-    isTourPackage(draft) && modelLandmarkId(draft) === landmark.id ? draft.id : null;
+    isModelContentType(draft.type) && draft.institutionId === landmark.institutionId &&
+    modelLandmarkId(draft) === landmark.id ? draft.id : null;
 }
 
 export async function inspectTourTarget(manifest, options) {
@@ -207,7 +205,7 @@ export async function saveTourDraft(
   expected,
   title,
   onProgress,
-  { modelerUid = null, allowedInstitutionId = null, revisionOf = null, poiCatalogSignature } = {},
+  { modelerUid = null, allowedInstitutionId = null, revisionOf = null } = {},
 ) {
   const target = await inspectTourTarget(tour.manifest, { includeDrafts: true });
   if (target.landmark.id !== expected.landmark.id || target.institutionId !== expected.institutionId) {
@@ -216,10 +214,10 @@ export async function saveTourDraft(
   if (allowedInstitutionId && target.institutionId !== allowedInstitutionId) {
     throw new Error("This 3D Modeler account can only upload tours for its assigned institution.");
   }
-  assertPoiCatalogHandoff(target.landmark, poiCatalogSignature);
 
   const contentRef = doc(collection(db, "content"));
   const landmarkRef = doc(db, "landmarks", target.landmark.id);
+  if (modelerUid) await requireActiveInstitution(serverRead, target.institutionId);
   const fileName = tour.name.replace(/\.(zip|glb)$/i, "") + ".glb";
   const result = { id: contentRef.id, institutionId: target.institutionId, landmarkId: target.landmark.id, fileName };
   const file = new File([tour.model], `${contentRef.id}-${fileName}`, { type: "model/gltf-binary" });
@@ -231,7 +229,7 @@ export async function saveTourDraft(
       const current = await readTourReferences(target.manifest, read, { includeDrafts: true });
       if (current.institutionId !== target.institutionId) throw new Error("The landmark changed institution during upload.");
       if (current.landmark.vrDraftContentId === contentRef.id) return;
-      assertPoiCatalogHandoff(current.landmark, poiCatalogSignature);
+      if (modelerUid) await requireActiveInstitution(read, target.institutionId);
       const rejected = await assertDraftSlot(current.landmark, read, current.contentItems);
       if (revisionOf) {
         const source = record(await read(doc(db, "content", revisionOf)));

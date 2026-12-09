@@ -19,10 +19,8 @@ import { createDefaultModelSpawnPoint, normalizeModelSpawnPoint, serializeModelS
 import {
   createPoiCatalog,
   downloadPoiCatalog,
-  getPoiCatalogSignature,
-  hasCompletePoiCatalogCoverage,
 } from "../../lib/poiCatalog.js";
-import { createPlacedTour, inspectTourModel } from "../../lib/tourPackage.js";
+import { createPlacedTour, inspectGlbMaterials, inspectTourModel } from "../../lib/tourPackage.js";
 import { savePlainModelDraft, saveTourDraft } from "../../lib/tourPackageStore.js";
 import ModelSpawnPointEditor from "../../components/common/ModelSpawnPointEditor";
 import ContentPreview from "../../components/common/ContentPreview";
@@ -31,6 +29,9 @@ import Modal from "../../components/common/Modal";
 import PageHeader from "../../components/common/PageHeader";
 import TourPackageUpload from "../../components/common/TourPackageUpload";
 import commonStyles from "../../components/common/Common.module.css";
+import ModelerWalkthrough from "./ModelerWalkthrough";
+import { destinationKey, readWalkthroughPreference, saveWalkthroughPreference, submissionBlockers } from "./workflow.js";
+import workspace from "./Workspace.module.css";
 
 const hasReadyARForLandmark = (landmark, pois, contentItems) => {
   if (!landmark) return false;
@@ -46,15 +47,6 @@ const hasReadyARForLandmark = (landmark, pois, contentItems) => {
   );
 };
 
-const getAssignedInstitutionIds = (profileData) => {
-  if (!profileData) return [];
-  const list = Array.isArray(profileData.institutionIds)
-    ? profileData.institutionIds.map((id) => String(id).trim()).filter(Boolean)
-    : [];
-  const single = profileData.institutionId ? [String(profileData.institutionId).trim()] : [];
-  return [...new Set([...list, ...single])];
-};
-
 const getSafeAssetUrl = (value) => {
   if (typeof value !== "string") return "";
   try {
@@ -68,7 +60,7 @@ const getSafeAssetUrl = (value) => {
 };
 
 const ModelerWorkspace = () => {
-  const { currentUser } = useAuth();
+  const { currentUser, logout } = useAuth();
   const [assignedInstitutions, setAssignedInstitutions] = useState([]);
   const [institutionId, setInstitutionId] = useState("");
   const [contents, setContents] = useState([]);
@@ -82,6 +74,7 @@ const ModelerWorkspace = () => {
   const [filePreviewUrl, setFilePreviewUrl] = useState("");
   const [hasEmbeddedSpawn, setHasEmbeddedSpawn] = useState(false);
   const [usesDefaultColor, setUsesDefaultColor] = useState(false);
+  const [missingBaseColorUv, setMissingBaseColorUv] = useState(false);
   const [stops, setStops] = useState([]);
   const fileInputRef = useRef(null);
   const [modelUrl, setModelUrl] = useState("");
@@ -100,61 +93,50 @@ const ModelerWorkspace = () => {
   const [previewContent, setPreviewContent] = useState(null);
   const [approvingModelId, setApprovingModelId] = useState("");
   const [isTourUploadOpen, setIsTourUploadOpen] = useState(false);
+  const [review, setReview] = useState(null);
+  const [receipt, setReceipt] = useState(null);
+  const [chatDestination, setChatDestination] = useState("");
+  const [walkthroughRequested, setWalkthroughRequested] = useState(false);
+  const [walkthroughDismissedFor, setWalkthroughDismissedFor] = useState("");
   const modelUploadSectionRef = useRef(null);
+  const messagesButtonRef = useRef(null);
+  const closeChatRef = useRef(null);
+  const submittingRef = useRef(false);
 
   useEffect(() => () => {
     if (filePreviewUrl) URL.revokeObjectURL(filePreviewUrl);
   }, [filePreviewUrl]);
 
-  // Load institutions assigned to this Model Creator
+  // The system has a single Model Creator who works with every active institution,
+  // so list them all live instead of only the institutions saved on the account.
   useEffect(() => {
     if (!currentUser) {
       setLoading(false);
       return undefined;
     }
-    let disposed = false;
 
-    const loadProfile = async () => {
-      setLoading(true);
-      setError("");
-      try {
-        const profile = await getDoc(doc(db, "users", currentUser.uid));
-        if (disposed) return;
-        const ids = getAssignedInstitutionIds(profile.data());
-        if (!profile.exists() || ids.length === 0) {
-          setError("Your Model Creator account must be assigned to at least one institution.");
-          setAssignedInstitutions([]);
-          setInstitutionId("");
-          setLoading(false);
-          return;
-        }
-
-        const institutionDocs = await Promise.all(
-          ids.map(async (id) => {
-            const snap = await getDoc(doc(db, "institutions", id));
-            return {
-              id,
-              name: snap.exists() ? snap.data()?.name || "Assigned institution" : "Assigned institution",
-            };
-          }),
-        );
-        if (disposed) return;
+    setLoading(true);
+    setError("");
+    return onSnapshot(
+      collection(db, "institutions"),
+      (snapshot) => {
+        const institutionDocs = snapshot.docs
+          .filter((item) => item.data()?.isActive !== false)
+          .map((item) => ({ id: item.id, name: item.data()?.name || "Unnamed institution" }))
+          .sort((a, b) => a.name.localeCompare(b.name));
+        const ids = institutionDocs.map((inst) => inst.id);
 
         setAssignedInstitutions(institutionDocs);
-        setInstitutionId((prev) => (ids.includes(prev) ? prev : ids[0]));
+        setInstitutionId((prev) => (ids.includes(prev) ? prev : ""));
+        setError(institutionDocs.length ? "" : "There are no active institutions yet.");
         setLoading(false);
-      } catch (profileError) {
-        if (disposed) return;
-        console.error("Unable to load Model Creator workspace profile:", profileError);
-        setError(getFirebaseErrorMessage(profileError, "Unable to load your Model Creator workspace."));
+      },
+      (institutionsError) => {
+        console.error("Unable to load institutions for the Model Creator workspace:", institutionsError);
+        setError(getFirebaseErrorMessage(institutionsError, "Unable to load your Model Creator workspace."));
         setLoading(false);
-      }
-    };
-
-    loadProfile();
-    return () => {
-      disposed = true;
-    };
+      },
+    );
   }, [currentUser]);
 
   // Subscribe to selected institution's data
@@ -195,7 +177,7 @@ const ModelerWorkspace = () => {
         const rows = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
         setLandmarks(rows);
         setSelectedLandmarkId((selected) =>
-          rows.some((r) => r.id === selected) ? selected : rows[0]?.id || "",
+          rows.some((r) => r.id === selected) ? selected : "",
         );
       },
       (snapshotError) => {
@@ -268,9 +250,31 @@ const ModelerWorkspace = () => {
   }, [institutionId, selectedLandmarkId]);
 
   const activeInstitutionName =
-    assignedInstitutions.find((inst) => inst.id === institutionId)?.name || "Assigned institution";
+    assignedInstitutions.find((inst) => inst.id === institutionId)?.name || "No institution selected";
 
   const selectedLandmark = landmarks.find((item) => item.id === selectedLandmarkId && item.institutionId === institutionId);
+  const destination = destinationKey(institutionId, selectedLandmark?.id);
+  const siteName = selectedLandmark?.landmarkName || selectedLandmark?.institutionName || "";
+  const chatOpen = Boolean(destination && chatDestination === destination);
+  const userId = currentUser?.uid || "";
+  const showWalkthrough = walkthroughRequested ||
+    Boolean(userId && walkthroughDismissedFor !== userId && !readWalkthroughPreference(userId));
+  const closeWalkthrough = (permanent) => {
+    if (permanent && userId) saveWalkthroughPreference(userId);
+    setWalkthroughDismissedFor(userId);
+    setWalkthroughRequested(false);
+  };
+  const openMessages = () => {
+    if (destination) setChatDestination(destination);
+  };
+  const closeMessages = () => {
+    setChatDestination("");
+    messagesButtonRef.current?.focus();
+  };
+  useEffect(() => {
+    if (chatOpen) closeChatRef.current?.focus();
+  }, [chatOpen]);
+
   const previewTarget = previewContent?.targetId;
   const previewLandmarkId = previewContent?.data?.landmarkId ||
     pois.find((poi) => poi.id === previewTarget)?.landmarkId || previewTarget;
@@ -301,17 +305,8 @@ const ModelerWorkspace = () => {
     ? selectedLandmark.contentIds
     : [];
   const poiCatalog = useMemo(
-    () => createPoiCatalog(institutionId, selectedLandmark, pois, contents, { includeDrafts: true }),
+    () => createPoiCatalog(institutionId, selectedLandmark, pois, contents, { includeDrafts: true, linkedOnly: true }),
     [contents, institutionId, pois, selectedLandmark],
-  );
-  const hasCompletePoiCatalog = hasCompletePoiCatalogCoverage(
-    poiCatalog,
-    pois.filter((poi) => poi.institutionId === institutionId),
-    selectedLandmark?.id,
-  );
-  const expectedPoiCatalogSignature = getPoiCatalogSignature(poiCatalog);
-  const hasPoiCatalogHandoff = Boolean(
-    hasCompletePoiCatalog && expectedPoiCatalogSignature,
   );
 
   const handleDownloadPoiCatalog = () => {
@@ -349,7 +344,7 @@ const ModelerWorkspace = () => {
   const hasPendingModelDraft = Boolean(
     linkedModelBlocksUpload ||
     (selectedLandmark?.vrDraftContentId &&
-      (!pointedDraft || ![...completedModelReviewStatuses, "Published"].includes(pointedDraft.status))),
+      pointedDraft && ![...completedModelReviewStatuses, "Published"].includes(pointedDraft.status)),
   );
   const hasPublishedModel = Boolean(
     selectedLandmark?.vrPublishedContentId ||
@@ -385,16 +380,39 @@ const ModelerWorkspace = () => {
           : []),
       ]),
   ];
-  const poiOptions = useMemo(
-    () => createPoiCatalog(institutionId, selectedLandmark, pois, contents, { includeDrafts: true })?.pois || [],
-    [institutionId, selectedLandmark, pois, contents],
-  );
+  const poiOptions = poiCatalog?.pois || [];
   const hasUnavailableStop = stops.some((stop) => !poiOptions.some((poi) => poi.id === stop.poiId));
   const needsTourSpawn = Boolean(file && (spawnPointEnabled ? !spawnPoint.positionChosen : !hasEmbeddedSpawn));
   const modelSource = filePreviewUrl || (previewedUrl === modelUrl.trim() ? previewedUrl : "");
-  const previewReady = Boolean(modelSource && previewReview?.source === modelSource && previewReview.status === "ready");
+  const previewReady = Boolean(modelSource && previewReview?.source === modelSource &&
+    previewReview.destination === destination && previewReview.status === "ready");
   const previewConfirmed = previewReady && previewReview.confirmed;
-  const previewFailed = previewReview?.source === modelSource && previewReview?.status === "error";
+  const previewFailed = previewReview?.source === modelSource && previewReview?.destination === destination &&
+    previewReview?.status === "error";
+  const blockers = submissionBlockers({
+    destination, hasAR, hasModelSource: Boolean(file || (modelUrl.trim() && previewedUrl)),
+    previewReady, previewConfirmed, previewFailed, checkingModel,
+    pendingDraft: hasPendingModelDraft,
+    missingSpawn: (stops.length > 0 && needsTourSpawn) || (spawnPointEnabled && !spawnPoint.positionChosen),
+  });
+  if (hasUnavailableStop) blockers.push("Remove markers for points of interest that are no longer available.");
+  const reviewMatches = Boolean(review && review.destination === destination && review.source === modelSource);
+  const openReview = (event) => {
+    event.preventDefault();
+    if (!saving && !blockers.length) {
+      setFormError("");
+      setReview({ destination, source: modelSource });
+    }
+  };
+  const rememberReceipt = (saved, displaySource) => {
+    setReceipt({
+      id: saved.id,
+      institution: activeInstitutionName,
+      site: siteName,
+      destination,
+      source: displaySource || saved.fileName,
+    });
+  };
 
   const retryPreview = () => {
     setPreviewReview(null);
@@ -412,6 +430,8 @@ const ModelerWorkspace = () => {
     }
     setFormError("");
     setPreviewedUrl(candidate);
+    setUsesDefaultColor(false);
+    setMissingBaseColorUv(false);
     retryPreview();
   };
 
@@ -425,6 +445,7 @@ const ModelerWorkspace = () => {
     setPreviewedUrl("");
     setHasEmbeddedSpawn(false);
     setUsesDefaultColor(false);
+    setMissingBaseColorUv(false);
     setStops([]);
     setSpawnPoint(createDefaultModelSpawnPoint());
     setSpawnPointEnabled(false);
@@ -436,6 +457,7 @@ const ModelerWorkspace = () => {
       setFilePreviewUrl(URL.createObjectURL(selected));
       setHasEmbeddedSpawn(model.hasSpawn);
       setUsesDefaultColor(model.usesDefaultColor);
+      setMissingBaseColorUv(model.missingBaseColorUv);
     } catch (error) {
       input.value = "";
       setFormError(error.message || "This GLB could not be opened. Export it again and retry.");
@@ -451,6 +473,7 @@ const ModelerWorkspace = () => {
     setFilePreviewUrl("");
     setHasEmbeddedSpawn(false);
     setUsesDefaultColor(false);
+    setMissingBaseColorUv(false);
     setModelUrl("");
     setPreviewedUrl("");
     setPreviewReview(null);
@@ -500,22 +523,22 @@ const ModelerWorkspace = () => {
 
   const handleUpload = async (event) => {
     event.preventDefault();
-    if (checkingModel || saving) return;
+    if (checkingModel || saving || submittingRef.current) return;
+    if (!reviewMatches) {
+      setFormError("The destination or model changed. Review the submission again.");
+      return;
+    }
     setFormError("");
     setNotice("");
     if (!institutionId || !currentUser || !selectedLandmark) {
       setFormError("Choose an institution and site before uploading a model.");
       return;
     }
-    if (!hasPoiCatalogHandoff) {
-      setFormError("The Curator must finish and link exportable content for every POI on this site before uploading.");
-      return;
-    }
     if (!hasAR) {
       setFormError("Ask the Curator to add complete AR content to this site before submitting.");
       return;
     }
-    if (!stops.length && hasPendingModelDraft) {
+    if (hasPendingModelDraft) {
       setFormError("A model for this site is already awaiting review.");
       return;
     }
@@ -524,7 +547,7 @@ const ModelerWorkspace = () => {
       return;
     }
     if ((stops.length && needsTourSpawn) || (spawnPointEnabled && !spawnPoint.positionChosen)) {
-      setFormError("Place the player spawn in the preview or enter its position before submitting.");
+      setFormError("Place the visitor’s starting point in the preview before submitting.");
       return;
     }
     if (!file && !modelUrl.trim()) {
@@ -535,6 +558,7 @@ const ModelerWorkspace = () => {
       setFormError("Load the model preview and confirm its appearance before submitting.");
       return;
     }
+    submittingRef.current = true;
     setUploadProgress(null);
     setSaving(true);
     try {
@@ -546,8 +570,9 @@ const ModelerWorkspace = () => {
           modelerUid: currentUser.uid,
           allowedInstitutionId: institutionId,
           revisionOf: revisionSource?.id || null,
-          poiCatalogSignature: expectedPoiCatalogSignature,
         });
+        rememberReceipt(saved);
+        setReview(null);
         await reportSavedTour(saved);
         resetModel();
         return;
@@ -564,8 +589,9 @@ const ModelerWorkspace = () => {
         modelerUid: currentUser.uid,
         onProgress: setUploadProgress,
         revisionOf: revisionSource?.id || null,
-        poiCatalogSignature: expectedPoiCatalogSignature,
       });
+      rememberReceipt(saved, file?.name || modelUrl.trim());
+      setReview(null);
       let auditWarning = false;
       try {
         await writeAuditLog({
@@ -593,6 +619,7 @@ const ModelerWorkspace = () => {
       console.error("Unable to upload Model Creator VR model:", uploadError);
       setFormError(getFirebaseErrorMessage(uploadError, uploadError.message || "Unable to upload the VR model."));
     } finally {
+      submittingRef.current = false;
       setSaving(false);
       setUploadProgress(null);
     }
@@ -648,65 +675,86 @@ const ModelerWorkspace = () => {
   if (loading) return <div style={{ padding: 24, color: "#ddd" }}>Loading Design Workspace...</div>;
 
   return (
-    <div style={{ maxWidth: 1200, margin: "0 auto", padding: "24px 20px", color: "#ddd" }}>
+    <div className={workspace.workspace}>
       <PageHeader
         eyebrow="Model Creator"
         title="Model Creator Workspace"
         description={`Active institution: ${activeInstitutionName}. Switch institutions to review AR drafts, upload VR models, and coordinate with Curators.`}
       />
 
-      {assignedInstitutions.length > 0 && (
-        <div style={{ marginTop: 14, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-          <label htmlFor="modeler-institution-select" style={{ color: "#f3d16f", fontWeight: 600 }}>
-            Institution ({assignedInstitutions.length} assigned):
-          </label>
-          <select
-            id="modeler-institution-select"
-            className={commonStyles.formControl}
-            value={institutionId}
-            disabled={saving}
+      <div className={workspace.actions}>
+        <button type="button" className={commonStyles.btnOutline} onClick={() => setWalkthroughRequested(true)} disabled={saving || Boolean(review) || isTourUploadOpen}>
+          Practice walkthrough
+        </button>
+        <button type="button" ref={messagesButtonRef} className={commonStyles.btnOutline} onClick={openMessages}
+          disabled={!destination} aria-expanded={chatOpen} aria-controls="modeler-discussion">
+          Curator messages
+        </button>
+        <a href="#modeler-submissions">Submissions</a>
+        <button type="button" className={commonStyles.btnOutline} onClick={() => logout()} disabled={saving}>Sign out</button>
+      </div>
+      <ol className={workspace.steps} aria-label="Model Creator workflow">
+        <li><a href="#modeler-destination">Choose site</a></li>
+        <li><a href="#modeler-upload">Upload and preview</a></li>
+        <li><a href="#modeler-start">Set starting point</a></li>
+        <li><a href="#modeler-pois">Place POIs</a></li>
+        <li><a href="#modeler-review">Review and submit</a></li>
+      </ol>
+      <section id="modeler-destination" className={workspace.context} aria-label="Submission destination">
+        <label htmlFor="modeler-institution-select">
+          Institution
+          <select id="modeler-institution-select" className={commonStyles.formControl}
+            value={institutionId} disabled={saving || checkingModel}
             onChange={(event) => {
               setInstitutionId(event.target.value);
+              setChatDestination("");
+              setSelectedLandmarkId("");
               setStops([]);
+              setRevisionSource(null);
               setPreviewReview(null);
               setFormError("");
               setNotice("");
-            }}
-            style={{ maxWidth: 360 }}
-          >
-            {assignedInstitutions.map((inst) => (
-              <option key={inst.id} value={inst.id}>
-                {inst.name}
-              </option>
-            ))}
+            }}>
+            <option value="">Choose an institution</option>
+            {assignedInstitutions.map((inst) => <option key={inst.id} value={inst.id}>{inst.name}</option>)}
           </select>
-        </div>
-      )}
-
-      {error && <div role="alert" style={{ marginTop: 16, color: "#fecaca" }}>{error}</div>}
-      {notice && <div role="status" style={{ marginTop: 16, color: "#86efac" }}>{notice}</div>}
-
-      <section aria-labelledby="modeler-guide-title" style={{ marginTop: 20, padding: 20, borderRadius: 14, background: "#1d1a14", border: "1px solid #645326" }}>
-        <h2 id="modeler-guide-title" style={{ marginTop: 0, color: "#f3d16f" }}>From Blender to a VR tour</h2>
-        <ol style={{ marginBottom: 0, paddingInlineStart: 22, lineHeight: 1.6 }}>
-          <li>
-            The <strong>Model Creator</strong> exports a textured <strong>glTF Binary (.glb)</strong> from Blender
-            with the default settings, checks the preview, and selects the matching site.
-          </li>
-          <li>
-            The Model Creator selects the institution and site, uploads the GLB, and checks the preview.
-            Use <strong>Place spawn</strong> to choose where visitors start. Point-of-interest positions are managed separately
-            and are no longer placed inside the model designer.
-          </li>
-          <li>
-            Submit the tour for the <strong>Curator</strong> to review and publish. In ScenARy Mobile, walk up
-            to a point-of-interest marker to check that its linked content opens.
-          </li>
-        </ol>
+        </label>
+        <label>
+          Site
+          <select className={commonStyles.formControl} value={selectedLandmarkId}
+            disabled={!institutionId || saving || checkingModel}
+            onChange={(event) => {
+              setSelectedLandmarkId(event.target.value);
+              setChatDestination("");
+              setStops([]);
+              setPreviewReview(null);
+              setRevisionSource(null);
+              setFormError("");
+              setNotice("");
+            }}>
+            <option value="">Choose a site</option>
+            {landmarks.filter((site) => site.institutionId === institutionId).map((site) =>
+              <option key={site.id} value={site.id}>{site.landmarkName || site.institutionName || site.id}</option>)}
+          </select>
+        </label>
       </section>
+      {error && <p role="alert" className={workspace.error}>{error}</p>}
+      {receipt && <section className={workspace.receipt} aria-labelledby="receipt-heading" role="status">
+        <h2 id="receipt-heading">{receipt.destination === destination ? "Submitted for Curator review" : "Last submission sent for Curator review"}</h2>
+        <dl className={workspace.details}>
+          <dt>Institution</dt><dd>{receipt.institution}</dd>
+          <dt>Site</dt><dd>{receipt.site}</dd>
+          <dt>Model</dt><dd>{receipt.source}</dd>
+          <dt>Submission ID</dt><dd>{receipt.id}</dd>
+        </dl>
+        {receipt.destination === destination
+          ? <a href="#modeler-submissions">View submissions for this site</a>
+          : <p>Select this institution and site to find the submission again.</p>}
+      </section>}
+      {notice && <p role="status" style={{ color: "#86efac" }}>{notice}</p>}
 
-      <section aria-labelledby="designer-reference-files-title" style={{ marginTop: 20, padding: 20, borderRadius: 14, background: "#151515", border: "1px solid #34312a" }}>
-        <h2 id="designer-reference-files-title" style={{ marginTop: 0, color: "#f3d16f" }}>Shared site files</h2>
+      <details className={[workspace.references, workspace.card].join(" ")}>
+        <summary>Shared site files</summary>
         <p style={{ color: "#aaa", fontSize: 14 }}>
           Reference files already uploaded by the Curator are available for the active institution and selected site.
         </p>
@@ -749,51 +797,21 @@ const ModelerWorkspace = () => {
             </small>
           </div>
         )}
-      </section>
+      </details>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 400px), 1fr))", gap: 20, marginTop: 20 }}>
-        <section ref={modelUploadSectionRef} style={{ padding: 20, borderRadius: 14, background: "#151515", border: "1px solid #34312a" }}>
-          <h2 style={{ marginTop: 0, color: "#f3d16f" }}>Prepare VR tour</h2>
-          <details id="modeler-export-guide" style={{ marginBottom: 16, lineHeight: 1.6 }}>
-            <summary style={{ cursor: "pointer", color: "#f3d16f", fontWeight: 600 }}>Blender export and missing textures</summary>
-            <p>
-              In Blender, choose <strong>File → Export → glTF 2.0</strong> and set the format to <strong>glTF Binary (.glb)</strong>.
-              Orbit the exported model in the preview and check the main surfaces, colors, and textures.
-            </p>
-            <strong>White surfaces or missing textures?</strong>
-            <p style={{ marginBlock: 6 }}>
-              Blender’s procedural nodes, such as Noise Texture, Color Ramp, and Bump, may look correct in Blender
-              but leave their colors or surface detail out of the GLB. Use Cycles baking to turn those materials
-              into image textures.
-            </p>
-            <ol style={{ paddingInlineStart: 22 }}>
-              <li>UV unwrap the surfaces. Create an image and select its Image Texture node as the bake target.</li>
-              <li>
-                Bake the color with <strong>Diffuse</strong> and only <strong>Color</strong> enabled. For surface detail,
-                bake a separate tangent-space <strong>Normal</strong> map.
-              </li>
-              <li>
-                Save the images. Connect the color image to the Principled BSDF’s <strong>Base Color</strong>.
-                Set the normal image to <strong>Non-Color</strong> and connect it through a <strong>Normal Map</strong> node.
-                Export the GLB again and preview the new file here.
-              </li>
+      <div className={workspace.stack}>
+        <section id="modeler-upload" ref={modelUploadSectionRef} className={workspace.card}>
+          <h2>Upload your 3D model</h2>
+          <p>Upload a <strong>glTF Binary (.glb)</strong> with its textures embedded. The preview checks how the exported model will appear in ScenARy.</p>
+          <details className={workspace.inlineHelp}>
+            <summary>Export a textured GLB from Blender</summary>
+            <ol>
+              <li>Check that textured meshes in the export copy have UV maps.</li>
+              <li>If a material uses procedural shaders or generated coordinates, bake its color to a UV image and connect the image to Principled <strong>Base Color</strong>. Bake a tangent-space normal map for bump details.</li>
+              <li>Choose <strong>File → Export → glTF 2.0</strong>. Select <strong>glTF Binary (.glb)</strong> and keep <strong>Data → Mesh → UVs</strong> and <strong>Materials → Export</strong> enabled.</li>
             </ol>
-            <p>
-              <a href="https://docs.blender.org/manual/en/latest/render/cycles/baking.html" target="_blank" rel="noreferrer">Blender baking guide</a>
-              {" · "}
-              <a href="https://docs.blender.org/manual/en/latest/addons/scene_gltf2.html" target="_blank" rel="noreferrer">Blender glTF export guide</a>
-            </p>
+            <p><a href="https://docs.blender.org/manual/en/latest/render/cycles/baking.html" target="_blank" rel="noreferrer">Blender baking guide</a></p>
           </details>
-          <p style={{ color: "#aaa", fontSize: 14 }}>
-            {hasAR
-              ? "Complete AR references are available for this site."
-              : "Ask the Curator to add complete AR content to this site before submitting a VR model."}
-          </p>
-          {!hasPoiCatalogHandoff && (
-            <p role="status" style={{ color: "#fbbf24" }}>
-              The Curator must finish and link exportable content for every POI before model uploads are available.
-            </p>
-          )}
           {hasPublishedModel && (
             <p role="status" style={{ color: "#f3d16f" }}>
               A published model is already live. Submitting a revision will not replace it until Curator approval.
@@ -804,31 +822,7 @@ const ModelerWorkspace = () => {
               Revising <strong>{revisionSource.title || "the selected model"}</strong>. Upload the updated GLB or interactive tour package below.
             </p>
           )}
-          <form onSubmit={handleUpload} style={{ display: "grid", gap: 12 }}>
-            <label>
-              Site
-              <select
-                className={commonStyles.formControl}
-                value={selectedLandmarkId}
-                onChange={(event) => {
-                  setSelectedLandmarkId(event.target.value);
-                  setStops([]);
-                  setPreviewReview(null);
-                  setRevisionSource(null);
-                  setFormError("");
-                }}
-                disabled={saving}
-                required
-                style={{ display: "block", width: "100%", marginTop: 6 }}
-              >
-                <option value="">Choose a site</option>
-                {landmarks.map((landmark) => (
-                  <option key={landmark.id} value={landmark.id}>
-                    {landmark.landmarkName || landmark.institutionName || landmark.id}
-                  </option>
-                ))}
-              </select>
-            </label>
+          <form onSubmit={openReview} className={workspace.stack}>
             <label>
               Model title (optional)
               <input
@@ -841,8 +835,8 @@ const ModelerWorkspace = () => {
               />
             </label>
             <label>
-              Upload GLB
-              <input
+              Choose a GLB file
+              <input className={workspace.file}
                 ref={fileInputRef}
                 type="file"
                 accept=".glb,model/gltf-binary"
@@ -852,8 +846,10 @@ const ModelerWorkspace = () => {
               />
             </label>
             {checkingModel && <p role="status">Checking the GLB…</p>}
+            <details className={workspace.inlineHelp}>
+              <summary>Use a model link</summary>
             <label>
-              Or use an existing model URL
+              Direct link to a GLB
               <input
                 value={modelUrl}
                 disabled={saving || Boolean(file)}
@@ -871,101 +867,79 @@ const ModelerWorkspace = () => {
             {!file && <button type="button" onClick={loadModelUrl} disabled={saving || checkingModel || !modelUrl.trim()}>
               Load URL preview
             </button>}
-            {(!file || !selectedLandmark) && (
-              <div style={{ padding: 12, borderRadius: 8, background: "#1d1a14" }}>
-                <strong style={{ color: "#f3d16f" }}>Link points of interest to the model</strong>
-                <p style={{ margin: "4px 0 0" }}>
-                  Choose a site and upload a GLB to place stops in its preview. Each stop opens content
-                  from an existing point of interest for that site.
-                </p>
-              </div>
-            )}
+            </details>
+            {modelSource && missingBaseColorUv && <p role="status" className={workspace.textureWarning}>
+              Some textures in this GLB are missing the coordinates needed to display them. The preview may show those surfaces as plain or incorrectly colored. Open the export guide above for the texture settings.
+            </p>}
+            {modelSource && usesDefaultColor && !missingBaseColorUv && <p role="status" className={workspace.textureWarning}>
+              Some surfaces have a plain white material. If they look different in Blender, open the export guide for how to carry their colors into the GLB.
+            </p>}
+            <section id="modeler-start" aria-label="Preview and visitor starting point">
             <ModelSpawnPointEditor
               key={`${institutionId}/${selectedLandmarkId}/${modelSource}/${previewAttempt}`}
+              modelerMode
               enabled={spawnPointEnabled}
               onEnabledChange={setSpawnPointEnabled}
               value={spawnPoint}
               onChange={setSpawnPoint}
               modelUrl={modelSource}
               poiOptions={poiOptions}
+              poiSectionId="modeler-place-poi"
               stops={stops}
-              onStopsChange={file && selectedLandmark ? setStops : undefined}
-              onPreviewStatus={(status) => setPreviewReview({ source: modelSource, status, confirmed: false })}
-              showMaterialNotice={!usesDefaultColor}
+              onStopsChange={file && destination ? setStops : undefined}
+              onPreviewStatus={(status, scene) => {
+                setPreviewReview({ destination, source: modelSource, status, confirmed: false });
+                if (!file && scene) {
+                  const issues = inspectGlbMaterials(scene);
+                  setUsesDefaultColor(issues.usesDefaultColor);
+                  setMissingBaseColorUv(issues.missingBaseColorUv);
+                }
+              }}
+              showMaterialNotice={false}
               disabled={saving}
             />
-            {file && usesDefaultColor && <p role="status" style={{ color: "#f3d16f" }}>
-              This GLB has no image textures, and some surfaces use the default white material color.
-              Check whether that is intended. If colors or detail are missing, follow the baking steps in the guide above.
-            </p>}
             {previewFailed && <div>
               <p>If the preview still fails, re-export the GLB. For a model URL, upload the file directly if the host blocks browser access.</p>
               <button type="button" onClick={retryPreview} disabled={saving}>Retry preview</button>
             </div>}
             {previewReady && <label style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
               <input type="checkbox" checked={previewConfirmed} disabled={saving}
-                onChange={(event) => setPreviewReview({ source: modelSource, status: "ready", confirmed: event.target.checked })} />
+                onChange={(event) => setPreviewReview({ destination, source: modelSource, status: "ready", confirmed: event.target.checked })} />
               I checked that this model’s geometry, colors, and textures look as intended.
             </label>}
-            {((stops.length > 0 && needsTourSpawn) || (spawnPointEnabled && !spawnPoint.positionChosen)) && <p>
-              Use <strong>Set a spawn point</strong> and <strong>Place spawn</strong> to mark where visitors start before submitting an interactive tour.
-            </p>}
-            {formError && <p role="alert" style={{ color: "#fecaca" }}>{formError}</p>}
-            {saving && (
-              <div role="status">
-                <p>{uploadProgress === null ? "Checking the model and linked points of interest…"
-                  : uploadProgress >= 100 ? "Saving for Curator review…"
-                    : `Uploading model… ${Math.floor(uploadProgress)}%`}</p>
-                <progress max="100" value={uploadProgress ?? undefined} aria-label="Model upload progress" style={{ width: "100%" }} />
-              </div>
-            )}
-            <button
-              type="submit"
-              disabled={saving || checkingModel || !hasAR || !hasPoiCatalogHandoff || hasUnavailableStop || !previewConfirmed ||
-                (needsTourSpawn && stops.length > 0) || (spawnPointEnabled && !spawnPoint.positionChosen) ||
-                (!stops.length && hasPendingModelDraft)}
-              style={{
-                border: 0,
-                borderRadius: 8,
-                padding: "11px 16px",
-                background: "#d4af37",
-                color: "#16130b",
-                fontWeight: 700,
-                cursor: "pointer",
-              }}
-            >
-              {saving
-                ? "Uploading..."
-                : stops.length ? "Submit interactive tour for review"
-                  : hasPendingModelDraft ? "A model is already awaiting review"
-                    : revisionSource ? "Submit model revision for review"
-                      : hasPublishedModel ? "Submit replacement model for review"
-                    : "Submit model without stops"}
-            </button>
+            </section>
+            <section id="modeler-pois" aria-labelledby="modeler-poi-title">
+              <h3 id="modeler-poi-title">Points of Interest (POIs)</h3>
+              {!destination ? <p>Choose a site to see its POIs.</p> : <>
+                {poiOptions.length > 0
+                  ? file
+                    ? <p><a href="#modeler-place-poi">Place POIs in the model preview</a>. Add a visitor starting point before submitting a tour with POI markers.</p>
+                    : <p>Choose a local GLB file to place POIs in the preview.</p>
+                  : <p>Waiting for the Curator to link ready content to a POI at this site. You can still preview the model and place a starting point.</p>}
+                {stops.length > 0 && <p>{stops.length === 1 ? "1 POI marker placed." : `${stops.length} POI markers placed.`}</p>}
+                <div className={workspace.actions}>
+                  <button type="button" className={commonStyles.btnOutline} onClick={() => setIsTourUploadOpen(true)}
+                    disabled={saving || checkingModel}>Import a tour from Unity</button>
+                  <button type="button" className={commonStyles.btnOutline} onClick={openMessages}>Ask the Curator</button>
+                </div>
+                <p className={workspace.muted}>A Unity tour ZIP is useful if you already placed POIs in Unity. The package includes the GLB and its saved POI links.</p>
+              </>}
+            </section>
+            <section id="modeler-review" aria-labelledby="modeler-review-title">
+              <h3 id="modeler-review-title">Review and submit</h3>
+              <p>{destination ? activeInstitutionName + " · " + siteName : "Choose a destination above."}</p>
+              {blockers.length > 0 && <div className={workspace.blockers} id="modeler-submission-blockers">
+                <strong>Before you can submit</strong>
+                <ul>{blockers.map((blocker) => <li key={blocker}>{blocker}</li>)}</ul>
+                {destination && !hasAR && <button type="button" className={commonStyles.btnOutline} onClick={openMessages}>
+                  Open Curator messages
+                </button>}
+              </div>}
+              {formError && !review && <p role="alert" className={workspace.error}>{formError}</p>}
+              <button type="submit" className={commonStyles.btnPrimary} disabled={saving || blockers.length > 0}
+                aria-describedby={blockers.length ? "modeler-submission-blockers" : undefined}>Review submission</button>
+            </section>
           </form>
-
-          <hr style={{ border: 0, borderTop: "1px solid #34312a", margin: "18px 0" }} />
-
-          <details>
-            <summary style={{ cursor: "pointer", color: "#f3d16f", marginBottom: 10 }}>Already have a tour ZIP?</summary>
-            <button
-              type="button"
-              onClick={() => setIsTourUploadOpen(true)}
-              disabled={!institutionId || !hasPoiCatalogHandoff || saving}
-              style={{
-                width: "100%",
-                border: "1px solid #645326",
-                background: "transparent",
-                color: "#f3d16f",
-                borderColor: hasPendingModelDraft ? "#645326" : "#34312a",
-                borderRadius: 8,
-                padding: "10px 14px",
-                cursor: institutionId && hasPoiCatalogHandoff && !saving ? "pointer" : "not-allowed",
-              }}
-            >
-              Import tour ZIP
-            </button>
-          </details>
         </section>
 
         <section style={{ padding: 20, borderRadius: 14, background: "#151515", border: "1px solid #34312a" }}>
@@ -1018,9 +992,9 @@ const ModelerWorkspace = () => {
         </section>
       </div>
 
-      {vrModels.length > 0 && (
-        <section style={{ marginTop: 22, padding: 20, borderRadius: 14, background: "#151515", border: "1px solid #34312a" }}>
-          <h2 style={{ marginTop: 0, color: "#f3d16f" }}>VR model versions</h2>
+      <section id="modeler-submissions" className={workspace.card}>
+          <h2>Submissions</h2>
+          {vrModels.length === 0 && <p>{destination ? "This site has no model submissions yet." : "Choose a site to view its submissions."}</p>}
           <div style={{ display: "grid", gap: 10 }}>
             {vrModels.map((item) => (
               <article
@@ -1086,10 +1060,7 @@ const ModelerWorkspace = () => {
                         borderRadius: 7,
                         padding: "8px 12px",
                       }}
-                      disabled={!hasPoiCatalogHandoff}
-                      title={!hasPoiCatalogHandoff
-                        ? "The Curator must finish and link exportable content for every POI first."
-                        : "Upload a replacement model for Curator review."}
+                      title="Upload a replacement model for Curator review."
                     >
                       {item.revisionRequestedAt ? "Start requested revision" : "Start revision"}
                     </button>
@@ -1119,29 +1090,66 @@ const ModelerWorkspace = () => {
               </article>
             ))}
           </div>
-        </section>
-      )}
+      </section>
 
-      {selectedLandmark && (
-        <LandmarkDiscussion
-          institutionId={institutionId}
-          landmarkId={selectedLandmark.id}
-          landmarkName={selectedLandmark.landmarkName || selectedLandmark.institutionName}
-          suspended={Boolean(previewContent) || isTourUploadOpen}
-        />
-      )}
+      <aside id="modeler-discussion" hidden={!chatOpen} className={workspace.discussionPanel}
+        aria-label="Curator messages" onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.stopPropagation();
+            closeMessages();
+          }
+        }}>
+        <div className={workspace.discussionHeader}>
+          <strong>Curator messages</strong>
+          <button type="button" ref={closeChatRef} className={commonStyles.btnOutline} onClick={closeMessages}>Close</button>
+        </div>
+        {selectedLandmark && <LandmarkDiscussion institutionId={institutionId} landmarkId={selectedLandmark.id}
+          landmarkName={siteName} expanded={chatOpen}
+          suspended={Boolean(previewContent) || isTourUploadOpen || Boolean(review) || showWalkthrough} />}
+      </aside>
 
-      {isTourUploadOpen && (
-        <TourPackageUpload
+      {showWalkthrough && <ModelerWalkthrough onClose={closeWalkthrough} onFinish={() => closeWalkthrough(true)} />}
+
+      {review && <Modal isOpen title="Confirm model submission" onClose={() => { if (!saving) setReview(null); }}
+        actions={<div className={workspace.actions}>
+          <button type="button" className={commonStyles.btnOutline} disabled={saving} onClick={() => setReview(null)}>Back to editing</button>
+          <button type="button" className={commonStyles.btnPrimary}
+            disabled={saving || !reviewMatches || blockers.length > 0} onClick={handleUpload}>
+            {saving ? "Submitting…" : "Send to Curator for review"}
+          </button>
+        </div>}
+      >
+        {!reviewMatches && <p role="alert">The destination or model changed. Go back and review the new selection.</p>}
+        {reviewMatches && <>
+          <dl className={workspace.details}>
+            <dt>Institution</dt><dd>{activeInstitutionName}</dd>
+            <dt>Site</dt><dd>{siteName}</dd>
+            <dt>Title</dt><dd>{title.trim() || siteName + (stops.length ? " virtual tour" : " VR model")}</dd>
+            <dt>Model</dt><dd>{file?.name || modelUrl.trim()}</dd>
+            <dt>Starting point</dt><dd>{spawnPointEnabled ? "Custom position and direction" : hasEmbeddedSpawn ? "From the exported model" : "Default visitor position"}</dd>
+            <dt>POI links</dt><dd>{stops.length ? stops.map((marker) => poiOptions.find((poi) => poi.id === marker.poiId)?.name || marker.poiId).join(", ") : "None in this model submission"}</dd>
+          </dl>
+          {hasPublishedModel && <p>The current live model stays available during Curator review.</p>}
+          {blockers.length > 0 && <ul>{blockers.map((blocker) => <li key={blocker}>{blocker}</li>)}</ul>}
+        </>}
+        {formError && <p role="alert" className={workspace.error}>{formError}</p>}
+        {saving && <div role="status">
+          <p>{uploadProgress === null ? "Checking the model…" : uploadProgress >= 100 ? "Saving for Curator review…" : "Uploading model… " + Math.floor(uploadProgress) + "%"}</p>
+          <progress max="100" value={uploadProgress ?? undefined} aria-label="Model upload progress" />
+        </div>}
+      </Modal>}
+
+      {isTourUploadOpen && destination && (
+        <TourPackageUpload key={destination} modelerImport
           institutions={assignedInstitutions}
           allowedInstitutionId={institutionId}
           allowedLandmarkId={selectedLandmark?.id || null}
-          poiCatalogSignature={expectedPoiCatalogSignature}
           modelerUid={currentUser?.uid || null}
           revisionSource={revisionSource}
           onClose={() => setIsTourUploadOpen(false)}
           onSaved={async (saved) => {
             setIsTourUploadOpen(false);
+            rememberReceipt(saved);
             await reportSavedTour(saved);
           }}
         />

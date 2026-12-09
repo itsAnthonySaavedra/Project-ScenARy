@@ -116,9 +116,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
       }
 
       const storedRole = String(profile.role || "").toLowerCase();
+      // Only curators belong to one institution. The Model Creator works across all of them,
+      // so it has no institution of its own to check.
       if (
         expectedRole !== "admin" &&
-        ["institute", "institution", "curator", "3d-modeler"].includes(storedRole)
+        ["institute", "institution", "curator"].includes(storedRole)
       ) {
         const institutionId = profile.institutionId;
         const institutionSnapshot = institutionId
@@ -387,7 +389,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
           return;
         }
         const storedRole = String(userProfile.role || "").toLowerCase();
-        if (expectedRole !== "admin") {
+        if (expectedRole !== "admin" && storedRole !== "3d-modeler") {
           const institutionId = userProfile.institutionId;
           const institutionSnapshot = institutionId
             ? await getDoc(doc(db, "institutions", institutionId))
@@ -511,7 +513,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, [currentRole, currentUser, navigate]);
 
   useEffect(() => {
-    if (!["institution", "3d-modeler"].includes(currentRole || "") || !currentUser) return undefined;
+    // Only curators belong to one institution. The Model Creator works across all of them,
+    // so one institution being deactivated must not sign them out.
+    if (currentRole !== "institution" || !currentUser) return undefined;
 
     let disposed = false;
     let unsubscribeInstitution = () => {};
@@ -530,7 +534,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
             setCurrentUser(null);
             setCurrentRole(null);
             setMustChangePassword(false);
-            navigate(`/login?type=${currentRole === "3d-modeler" ? "3d-modeler" : "institution"}`);
+            navigate("/login?type=institution");
           },
           (error) => console.error("Unable to monitor institution status:", error),
         );

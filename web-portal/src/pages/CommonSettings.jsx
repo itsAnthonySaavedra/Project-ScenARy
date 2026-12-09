@@ -2,9 +2,17 @@ import React, { useEffect, useState } from "react";
 import styles from "../components/common/Common.module.css";
 import PageHeader from "../components/common/PageHeader";
 import { useAuth } from "../context/AuthContext";
-import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
+import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import { getFirebaseErrorMessage } from "../lib/firebaseErrorMessage";
+import { writeAuditLog } from "../lib/auditLog";
+import {
+  MAX_DISPLAY_NAME_LENGTH,
+  getDisplayNameError,
+  getProfileDisplayName,
+  normalizeDisplayName,
+  splitDisplayName,
+} from "../lib/displayName";
 import {
   updatePassword,
   reauthenticateWithCredential,
@@ -27,9 +35,15 @@ const legalDocuments = [
 ];
 
 const Settings = ({ adminMode = false }) => {
-  const { currentUser } = useAuth();
+  const { currentUser, currentRole } = useAuth();
   const [role, setRole] = useState("Loading...");
   const [displayName, setDisplayName] = useState("Loading...");
+  // The saved name fields this page edits; null until the profile loads.
+  const [profile, setProfile] = useState(null);
+  const [nameDraft, setNameDraft] = useState("");
+  const [savingName, setSavingName] = useState(false);
+  const [nameMessage, setNameMessage] = useState({ type: "", text: "" });
+  const nameChanged = Boolean(profile) && normalizeDisplayName(nameDraft) !== profile.name;
   const [newPassword, setNewPassword] = useState("");
   const [currentPassword, setCurrentPassword] = useState(""); // Needed for re-authentication
   const [message, setMessage] = useState({ type: "", text: "" });
@@ -80,16 +94,82 @@ const Settings = ({ adminMode = false }) => {
         const snap = await getDoc(userRef);
         if (snap.exists()) {
           const data = snap.data();
+          const savedName = getProfileDisplayName(data);
           setRole(data.role || "User");
-          setDisplayName(data.name || "User");
+          setDisplayName(savedName || "User");
+          setNameDraft(savedName);
+          setProfile({
+            name: savedName,
+            firstName: data.firstName || "",
+            lastName: data.lastName || "",
+            institutionId: data.institutionId || null,
+          });
         }
       } catch (err) {
         console.error("Error fetching user info:", err);
         setDisplayName(currentUser.email || "User");
+        setNameMessage({
+          type: "error",
+          text: getFirebaseErrorMessage(err, "Could not load your profile, so your display name can't be changed right now."),
+        });
       }
     };
     fetchUserInfo();
   }, [currentUser]);
+
+  const handleSaveDisplayName = async () => {
+    if (!currentUser || !profile || savingName) return;
+    const name = normalizeDisplayName(nameDraft);
+    const validationError = getDisplayNameError(name);
+    if (validationError) {
+      setNameMessage({ type: "error", text: validationError });
+      return;
+    }
+    if (name === profile.name) {
+      setNameDraft(name);
+      return;
+    }
+
+    // Keep User Management's first and last name in step with the new display name.
+    const { firstName, lastName } = splitDisplayName(name, profile);
+    setSavingName(true);
+    setNameMessage({ type: "", text: "" });
+    try {
+      await updateDoc(doc(db, "users", currentUser.uid), { name, firstName, lastName });
+    } catch (err) {
+      console.error("Error saving display name:", err);
+      setNameMessage({
+        type: "error",
+        text: getFirebaseErrorMessage(err, "Could not save your display name. Try again."),
+      });
+      setSavingName(false);
+      return;
+    }
+
+    const previousName = profile.name;
+    setProfile((current) => ({ ...current, name, firstName, lastName }));
+    setDisplayName(name);
+    setNameDraft(name);
+    let savedText = "Display name saved.";
+    try {
+      await writeAuditLog({
+        actorId: currentUser.uid,
+        actorName: name,
+        actorEmail: currentUser.email || null,
+        actorRole: currentRole,
+        action: "user.display_name_changed",
+        entityType: "user",
+        entityId: currentUser.uid,
+        metadata: { previousName, name, institutionId: profile.institutionId },
+        throwOnFailure: true,
+      });
+    } catch (auditError) {
+      console.error("Display name saved, but its audit record could not be saved:", auditError);
+      savedText = "Display name saved, but the activity record could not be saved.";
+    }
+    setNameMessage({ type: "success", text: savedText });
+    setSavingName(false);
+  };
 
   useEffect(() => {
     if (!adminMode) return;
@@ -243,12 +323,24 @@ const Settings = ({ adminMode = false }) => {
           }}
         >
           <div className={styles.formGroup}>
-            <label>Display Name</label>
+            <label htmlFor="profile-display-name">Display Name</label>
             <input
+              id="profile-display-name"
               type="text"
               className={styles.formControl}
-              key={displayName}
-              defaultValue={displayName}
+              value={nameDraft}
+              onChange={(e) => {
+                setNameDraft(e.target.value);
+                if (nameMessage.text) setNameMessage({ type: "", text: "" });
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                handleSaveDisplayName();
+              }}
+              maxLength={MAX_DISPLAY_NAME_LENGTH}
+              placeholder={profile ? "Enter your display name" : "Loading..."}
+              disabled={!profile || savingName}
             />
           </div>
           <div className={styles.formGroup}>
@@ -312,11 +404,27 @@ const Settings = ({ adminMode = false }) => {
               Update Password
             </button>
           </div>
+          {nameMessage.text && (
+            <p
+              role="status"
+              style={{
+                alignSelf: "flex-end",
+                color: nameMessage.type === "success" ? "#4ade80" : "#f87171",
+                fontSize: "0.8rem",
+                margin: "1rem 0 0",
+              }}
+            >
+              {nameMessage.text}
+            </p>
+          )}
           <button
+            type="button"
+            onClick={handleSaveDisplayName}
             className={styles.btnPrimary}
             style={{ alignSelf: "flex-end", marginTop: "1rem" }}
+            disabled={!nameChanged || savingName}
           >
-            Save Changes
+            {savingName ? "Saving..." : "Save Changes"}
           </button>
         </div>
       </div>

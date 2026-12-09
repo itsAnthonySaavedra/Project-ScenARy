@@ -1,6 +1,7 @@
 import { getContentScope } from "./contentScope.js";
 import { isContentReady, isPoiReadyForFloorPlan } from "./contentQuality.js";
 import { MODEL_CONTENT_TYPE, normalizeContentType } from "./contentTypes.js";
+import { isLandmarkOnHold, wasPublishedBeforeHold } from "./landmarkHold.js";
 
 const REQUIRED_AR_TYPES = ["Information", "Fun Fact", "Quiz"];
 
@@ -99,7 +100,10 @@ export const getLandmarkOnboardingStatus = ({
           isPoiReadyForFloorPlan(poi, contents),
       ),
     vrModel: hasApprovedVrModel(landmark, contents),
-    published: hasPublishedLandmark(landmark),
+    // A System Admin's hold hides a finished site from visitors, but it shouldn't send its
+    // Curator back through setup.
+    published: hasPublishedLandmark(landmark) ||
+      (isLandmarkOnHold(landmark) && wasPublishedBeforeHold(landmark)),
   };
 
   const steps = [

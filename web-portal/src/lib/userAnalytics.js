@@ -12,19 +12,21 @@ export const loadUserAnalytics = async (institutionId = null) => {
   return Promise.all(snapshot.docs.map(async (item) => {
     const data = item.data();
     const userId = data.userId || item.id;
-    const [profileSnapshot, buttonClicksSnapshot, quizStatsSnapshot] = await Promise.all([
+    const [profileSnapshot, buttonClicksSnapshot, quizStatsSnapshot, landmarkSessionsSnapshot] = await Promise.all([
       getDoc(doc(db, "users", userId)).catch(() => null),
       getDocs(collection(db, "userAnalytics", item.id, "buttonClicks")).catch(() => null),
       getDocs(collection(db, "userAnalytics", item.id, "quizStats")).catch(() => null),
+      getDocs(collection(db, "userAnalytics", item.id, "landmarkSessions")).catch(() => null),
     ]);
     const profile = profileSnapshot?.exists() ? profileSnapshot.data() : {};
     const scopedInstitutionId = institutionId || data.institutionId;
-    const buttonClickRows = (buttonClicksSnapshot?.docs || [])
+    const rowsFor = (snapshot) => (snapshot?.docs || [])
       .map((child) => child.data())
       .filter((child) => !scopedInstitutionId || !child.institutionId || child.institutionId === scopedInstitutionId);
-    const quizStatRows = (quizStatsSnapshot?.docs || [])
-      .map((child) => child.data())
-      .filter((child) => !scopedInstitutionId || !child.institutionId || child.institutionId === scopedInstitutionId);
+    // Newer rows are one per landmark (with `landmarkId`); older ones are one per institution.
+    const buttonClickRows = rowsFor(buttonClicksSnapshot);
+    const quizStatRows = rowsFor(quizStatsSnapshot);
+    const landmarkSessionRows = rowsFor(landmarkSessionsSnapshot);
     const sumField = (rows, field) => rows.reduce((total, row) => total + Number(row[field] || 0), 0);
     const latestQuizAt = quizStatRows
       .map((row) => row.lastAttemptAt)
@@ -38,6 +40,10 @@ export const loadUserAnalytics = async (institutionId = null) => {
     return {
       id: item.id,
       ...data,
+      // Raw rows, so pages can split activity by site (see siteActivity.js).
+      buttonClickRows,
+      quizStatRows,
+      landmarkSessionRows,
       buttonClicks: {
         arClicks: sumField(buttonClickRows, "arClicks"),
         vrClicks: sumField(buttonClickRows, "vrClicks"),

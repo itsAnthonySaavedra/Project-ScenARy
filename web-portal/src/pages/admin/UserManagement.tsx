@@ -1,5 +1,5 @@
 // src/pages/admin/UserManagement.tsx
-import React, { useState, useEffect, FormEvent } from "react";
+import React, { useState, useEffect, useCallback, FormEvent } from "react";
 import tableStyles from "../../components/common/Tables.module.css";
 import commonStyles from "../../components/common/Common.module.css";
 import Modal from "../../components/common/Modal";
@@ -106,9 +106,10 @@ const getUserRoleLabel = (role: UserType["role"]) =>
         : role === "3d-modeler" ? "Model Creator"
           : role;
 
-// Sign-in matches roles case-insensitively, so match Super System Admin accounts the same way here.
+// Match Super System Admin accounts loosely ("superadmin", "Super Admin", "super_admin", ...)
+// so a role typed by hand in Firestore is still hidden from System Admins.
 const isSuperAdminAccount = (user: Pick<UserType, "role"> | null | undefined) =>
-  String(user?.role || "").trim().toLowerCase() === "superadmin";
+  String(user?.role || "").toLowerCase().replace(/[\s_-]/g, "") === "superadmin";
 
 const getUserInstitutionIds = (user: Pick<UserType, "institutionId" | "institutionIds"> | null | undefined): string[] => {
   if (!user) return [];
@@ -124,6 +125,11 @@ const hasUnpublishedSitePreview = (user: UserType) =>
   (user.canPreviewUnpublishedSite === undefined &&
     ["institution", "curator", "3d-modeler"].includes(user.role) &&
     getUserInstitutionIds(user).length > 0);
+
+const getUnpublishedPreviewLabel = (user: UserType, emptyLabel: string) =>
+  user.role === "3d-modeler"
+    ? "Enabled for all sites"
+    : hasUnpublishedSitePreview(user) ? "Enabled for assigned site" : emptyLabel;
 
 // Secondary Firebase app for user creation (won't affect your current session)
 const secondaryApp = initializeApp(
@@ -150,8 +156,11 @@ const UserManagement: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<UserType | null>(null);
   const [selectedRole, setSelectedRole] = useState<UserAssignmentRole>("curator");
-  const [selectedInstitutionIds, setSelectedInstitutionIds] = useState<string[]>([]);
   const [detailsUser, setDetailsUser] = useState<UserType | null>(null);
+  const [statusChangeUser, setStatusChangeUser] = useState<UserType | null>(null);
+  const [statusReason, setStatusReason] = useState("");
+  const [statusChangeError, setStatusChangeError] = useState("");
+  const [statusChangeSaving, setStatusChangeSaving] = useState(false);
   const [resendingSetupLinkFor, setResendingSetupLinkFor] = useState("");
   const [loading, setLoading] = useState(false);
   const [userFormError, setUserFormError] = useState("");
@@ -217,31 +226,68 @@ const UserManagement: React.FC = () => {
   /* =====================
      ACTIONS
   ===================== */
-  const handleUserActiveToggle = async (user: UserType) => {
+  // There is only one Model Creator, so a System Admin who deactivates it must say why.
+  // The reason is saved in the activity log for the Super System Admin to review.
+  const statusChangeNeedsReason = (user: UserType | null) =>
+    Boolean(user && user.status === "Active" && user.role === "3d-modeler" && currentRole !== "superadmin");
+
+  const handleUserActiveToggle = (user: UserType) => {
     if (isSuperAdminAccount(user) && currentRole !== "superadmin") {
       alert("Only a Super System Admin can change a Super System Admin account's status.");
       return;
     }
+    setStatusReason("");
+    setStatusChangeError("");
+    setStatusChangeUser(user);
+  };
+
+  const closeStatusChange = useCallback(() => {
+    if (statusChangeSaving) return;
+    setStatusChangeUser(null);
+    setStatusReason("");
+    setStatusChangeError("");
+  }, [statusChangeSaving]);
+
+  const confirmStatusChange = async () => {
+    const user = statusChangeUser;
+    if (!user) return;
     const isActive = user.status === "Active";
     const nextStatus = isActive ? "Deactivated" : "Active";
-    if (!window.confirm(`${isActive ? "Deactivate" : "Reactivate"} ${getUserDisplayName(user)}?`))
+    const reason = statusReason.trim();
+    if (statusChangeNeedsReason(user) && !reason) {
+      setStatusChangeError("Enter a reason to deactivate the Model Creator.");
       return;
+    }
+    setStatusChangeSaving(true);
+    setStatusChangeError("");
     try {
       await updateDoc(doc(db, "users", user.id), { status: nextStatus });
     } catch (error) {
       console.error("Unable to update user status:", error);
-      alert(getFirebaseErrorMessage(error, "Unable to update this user's status. Try again."));
+      setStatusChangeError(getFirebaseErrorMessage(error, "Unable to update this user's status. Try again."));
+      setStatusChangeSaving(false);
       return;
     }
     setUsers((prev) => prev.map((item) => item.id === user.id ? { ...item, status: nextStatus } : item));
+    setStatusChangeSaving(false);
+    setStatusChangeUser(null);
+    setStatusReason("");
     try {
       await writeAuditLog({
         actorId: authUser?.uid,
+        actorEmail: authUser?.email || null,
         actorRole: currentRole,
         action: `user.${isActive ? "deactivated" : "reactivated"}`,
         entityType: "user",
         entityId: user.id,
-        metadata: { email: user.email, institutionId: user.institutionId || null },
+        metadata: {
+          email: user.email,
+          name: getUserDisplayName(user),
+          role: user.role,
+          // A Model Creator works across institutions, so its log entry belongs to none of them.
+          institutionId: user.role === "3d-modeler" ? null : user.institutionId || null,
+          ...(reason ? { reason } : {}),
+        },
         throwOnFailure: true,
       });
     } catch (error) {
@@ -323,7 +369,9 @@ const UserManagement: React.FC = () => {
     };
 
     if (!data.name || !data.location || !data.curator) {
-      setInstitutionFormError("Enter the institution name, location, and head curator.");
+      setInstitutionFormError(
+        `Enter the institution name, location, and ${currentInst ? "head curator" : "display name"}.`,
+      );
       return;
     }
 
@@ -513,8 +561,7 @@ const UserManagement: React.FC = () => {
   const handleAdd = () => {
     setUserFormError("");
     setCurrentUser(null);
-    setSelectedRole(currentRole === "admin" ? "3d-modeler" : "curator");
-    setSelectedInstitutionIds([]);
+    setSelectedRole("3d-modeler");
     setIsModalOpen(true);
   };
 
@@ -522,14 +569,7 @@ const UserManagement: React.FC = () => {
     setIsModalOpen(false);
     setCurrentUser(null);
     setSelectedRole("curator");
-    setSelectedInstitutionIds([]);
     setUserFormError("");
-  };
-
-  const toggleModelerInstitution = (instId: string) => {
-    setSelectedInstitutionIds((prev) =>
-      prev.includes(instId) ? prev.filter((id) => id !== instId) : [...prev, instId],
-    );
   };
 
   /* =====================
@@ -554,10 +594,9 @@ const UserManagement: React.FC = () => {
     const isSuperAdmin = currentRole === "superadmin";
     const isAdminOrSuperAdmin = ["admin", "superadmin"].includes(currentRole || "");
 
+    // Model Creators work with every institution, so they are never tied to specific ones.
     const normalizedInstitutionIds =
-      role === "3d-modeler"
-        ? [...new Set(selectedInstitutionIds.map((id) => String(id).trim()).filter(Boolean))]
-        : role === "curator"
+      role === "curator"
           ? (form.institutionId?.value ? [String(form.institutionId.value).trim()] : [])
           : [];
     const primaryInstitutionId = normalizedInstitutionIds[0] || null;
@@ -579,17 +618,17 @@ const UserManagement: React.FC = () => {
       setUserFormError("You do not have permission to change account roles.");
       return;
     }
-    // System Admins may only create Model Creator accounts; curators come from institution registration.
-    if (!currentUser && currentRole === "admin" && role !== "3d-modeler") {
-      setUserFormError("System Admins can only add Model Creator accounts.");
+    // Only a Super System Admin adds accounts here. System Admins add curators by registering an institution.
+    if (!currentUser && !isSuperAdmin) {
+      setUserFormError("Only a Super System Admin can add accounts. Register an institution to create its curator account.");
+      return;
+    }
+    if (role === "3d-modeler" && !isSuperAdmin && currentUser?.role !== "3d-modeler") {
+      setUserFormError("Only a Super System Admin can create a Model Creator account.");
       return;
     }
     if (role === "curator" && !primaryInstitutionId) {
       setUserFormError("Select an institution for this curator account.");
-      return;
-    }
-    if (role === "3d-modeler" && normalizedInstitutionIds.length === 0) {
-      setUserFormError("Select at least one institution for this Model Creator account.");
       return;
     }
     setLoading(true);
@@ -606,9 +645,7 @@ const UserManagement: React.FC = () => {
           canPreviewUnpublishedSite,
           additionalRoles: deleteField(),
         };
-        if (role === "3d-modeler") {
-          updatePayload.institutionIds = normalizedInstitutionIds;
-        } else if (role === "curator") {
+        if (role === "curator") {
           updatePayload.institutionIds = normalizedInstitutionIds;
         } else {
           updatePayload.institutionIds = deleteField();
@@ -627,10 +664,7 @@ const UserManagement: React.FC = () => {
                   email,
                   role,
                   institutionId: primaryInstitutionId,
-                  institutionIds:
-                    role === "curator" || role === "3d-modeler"
-                      ? normalizedInstitutionIds
-                      : undefined,
+                  institutionIds: role === "curator" ? normalizedInstitutionIds : undefined,
                   canPreviewUnpublishedSite,
                 }
               : u,
@@ -679,7 +713,7 @@ const UserManagement: React.FC = () => {
           mustChangePassword: false,
           createdAt: serverTimestamp(),
         };
-        if (role === "curator" || role === "3d-modeler") {
+        if (role === "curator") {
           newUserDoc.institutionIds = normalizedInstitutionIds;
         }
 
@@ -709,10 +743,7 @@ const UserManagement: React.FC = () => {
             email,
             role,
             institutionId: primaryInstitutionId,
-            institutionIds:
-              role === "curator" || role === "3d-modeler"
-                ? normalizedInstitutionIds
-                : undefined,
+            institutionIds: role === "curator" ? normalizedInstitutionIds : undefined,
             canPreviewUnpublishedSite,
             status: "Active",
             mustChangePassword: false,
@@ -795,9 +826,9 @@ const UserManagement: React.FC = () => {
         : ["admin", "curator", "3d-modeler"]
       : isSuperAdminAccount(currentUser)
         ? ["superadmin"]
-        : !currentUser
+        : currentUser?.role === "3d-modeler"
           ? ["3d-modeler"]
-          : ["admin", "curator", "3d-modeler"];
+          : ["admin", "curator"];
 
   /* =====================
      UI
@@ -847,10 +878,13 @@ const UserManagement: React.FC = () => {
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
-            <button className={tableStyles.btnAdd} onClick={handleAdd}>
-              <i className="fa-solid fa-plus" style={{ marginRight: "0.5rem" }}></i>
-              Add User
-            </button>
+            {/* System Admins add curators through Register Institution; only a Super System Admin adds accounts here. */}
+            {currentRole === "superadmin" && (
+              <button className={tableStyles.btnAdd} onClick={handleAdd}>
+                <i className="fa-solid fa-plus" style={{ marginRight: "0.5rem" }}></i>
+                Add User
+              </button>
+            )}
           </div>
 
           <table className={tableStyles.adminTable}>
@@ -879,13 +913,15 @@ const UserManagement: React.FC = () => {
                         {getUserRoleLabel(user.role)}
                       </td>
                       <td>
-                        {["institution", "curator", "3d-modeler"].includes(user.role)
+                        {user.role === "3d-modeler"
+                          ? "All active institutions"
+                          : ["institution", "curator"].includes(user.role)
                           ? assignedInstitutionNames.length > 0
                             ? assignedInstitutionNames.join(", ")
                             : "—"
                           : "—"}
                       </td>
-                      <td>{hasUnpublishedSitePreview(user) ? "Enabled for assigned site" : "—"}</td>
+                      <td>{getUnpublishedPreviewLabel(user, "—")}</td>
                       <td>{user.email}</td>
                       <td>
                         <span
@@ -937,6 +973,68 @@ const UserManagement: React.FC = () => {
           </table>
 
           <Modal
+            isOpen={Boolean(statusChangeUser)}
+            onClose={closeStatusChange}
+            title={statusChangeUser?.status === "Active" ? "Deactivate Account" : "Reactivate Account"}
+            actions={
+              <>
+                <button type="button" className={commonStyles.btnCancel} onClick={closeStatusChange} disabled={statusChangeSaving}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className={commonStyles.btnUpdate}
+                  onClick={confirmStatusChange}
+                  disabled={statusChangeSaving || (statusChangeNeedsReason(statusChangeUser) && !statusReason.trim())}
+                  style={statusChangeUser?.status === "Active" ? { background: "#b91c1c", borderColor: "#b91c1c", color: "#fff" } : undefined}
+                >
+                  {statusChangeSaving
+                    ? "Saving..."
+                    : statusChangeUser?.status === "Active" ? "Deactivate" : "Reactivate"}
+                </button>
+              </>
+            }
+          >
+            {statusChangeUser && (
+              <div style={{ color: "#ddd", lineHeight: 1.5 }}>
+                {statusChangeError && (
+                  <div role="alert" style={{ color: "#fca5a5", marginBottom: "1rem" }}>
+                    {statusChangeError}
+                  </div>
+                )}
+                <p style={{ marginTop: 0 }}>
+                  {statusChangeUser.status === "Active" ? "Deactivate" : "Reactivate"}{" "}
+                  <strong>{getUserDisplayName(statusChangeUser) || statusChangeUser.email}</strong>
+                  {" "}({getUserRoleLabel(statusChangeUser.role)}, {statusChangeUser.email})?
+                </p>
+                {statusChangeUser.status === "Active" && (
+                  <p style={{ color: "#bbb" }}>
+                    {statusChangeUser.role === "3d-modeler"
+                      ? "They will be signed out and can't upload VR models or message curators until reactivated. VR models already published stay live for visitors."
+                      : "They will be signed out and can't sign in until the account is reactivated."}
+                  </p>
+                )}
+                {statusChangeNeedsReason(statusChangeUser) && (
+                  <div className={commonStyles.formGroup}>
+                    <label htmlFor="status-change-reason">
+                      Reason (required, saved in the activity log with your email)
+                    </label>
+                    <textarea
+                      id="status-change-reason"
+                      className={commonStyles.formControl}
+                      rows={3}
+                      value={statusReason}
+                      onChange={(event) => setStatusReason(event.target.value)}
+                      placeholder="Why are you deactivating the Model Creator?"
+                      autoFocus
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+          </Modal>
+
+          <Modal
             isOpen={Boolean(detailsUser)}
             onClose={() => setDetailsUser(null)}
             title="User Details"
@@ -955,16 +1053,18 @@ const UserManagement: React.FC = () => {
                   </div>
                   <div>
                     <small style={{ color: "#999" }}>Unpublished site preview</small>
-                    <p>{hasUnpublishedSitePreview(detailsUser) ? "Enabled for assigned site" : "Not enabled"}</p>
+                    <p>{getUnpublishedPreviewLabel(detailsUser, "Not enabled")}</p>
                   </div>
                   <div><small style={{ color: "#999" }}>Status</small><p>{getUserStatusLabel(detailsUser.status)}</p></div>
                   <div>
                     <small style={{ color: "#999" }}>Institution(s)</small>
                     <p>
-                      {getUserInstitutionIds(detailsUser)
-                        .map((id) => institutions.find((item) => item.id === id)?.name)
-                        .filter(Boolean)
-                        .join(", ") || "-"}
+                      {detailsUser.role === "3d-modeler"
+                        ? "All active institutions"
+                        : getUserInstitutionIds(detailsUser)
+                            .map((id) => institutions.find((item) => item.id === id)?.name)
+                            .filter(Boolean)
+                            .join(", ") || "-"}
                     </p>
                   </div>
                   <div><small style={{ color: "#999" }}>Date joined</small><p>{formatUserDate(detailsUser.createdAt)}</p></div>
@@ -1033,13 +1133,7 @@ const UserManagement: React.FC = () => {
                     currentUser?.role === "admin" ||
                     isSuperAdminAccount(currentUser)
                   }
-                  onChange={(event) => {
-                    const nextRole = event.target.value as UserAssignmentRole;
-                    setSelectedRole(nextRole);
-                    if (nextRole !== "3d-modeler") {
-                      setSelectedInstitutionIds((prev) => prev.slice(0, 1));
-                    }
-                  }}
+                  onChange={(event) => setSelectedRole(event.target.value as UserAssignmentRole)}
                 >
                   {availableRoles.map((r) => (
                     <option key={r} value={r}>
@@ -1066,27 +1160,10 @@ const UserManagement: React.FC = () => {
               )}
 
               {selectedRole === "3d-modeler" && (
-                <div className={commonStyles.formGroup}>
-                  <label>Assigned Institutions (select one or more)</label>
-                  <div style={{ display: "grid", gap: "0.5rem", marginTop: "0.4rem" }}>
-                    {institutions.map((i) => {
-                      const checked = selectedInstitutionIds.includes(i.id);
-                      return (
-                        <label
-                          key={i.id}
-                          style={{ display: "flex", alignItems: "center", gap: "0.6rem", cursor: "pointer" }}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleModelerInstitution(i.id)}
-                          />
-                          <span>{i.name}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
+                <p style={{ color: "#bbb", margin: "0 0 1rem" }}>
+                  A Model Creator works with every active institution: they can message curators and upload VR
+                  models (.glb) for any site. No institution needs to be selected.
+                </p>
               )}
             </form>
           </Modal>
@@ -1201,8 +1278,15 @@ const UserManagement: React.FC = () => {
               </div>
 
               <div className={commonStyles.formGroup}>
-                <label>Head Curator</label>
-                <input name="curator" className={commonStyles.formControl} defaultValue={currentInst?.curator} required />
+                {/* When registering, this name also becomes the new curator account's display name.
+                    When editing, it only changes the institution's head curator, not any account. */}
+                <label htmlFor="institution-curator">{currentInst ? "Head Curator" : "Display Name"}</label>
+                <input id="institution-curator" name="curator" className={commonStyles.formControl} defaultValue={currentInst?.curator} required />
+                {!currentInst && (
+                  <small style={{ color: "#a8a29e" }}>
+                    The curator account's name, shown in the portal sidebar and on their Profile page. It's also listed as this institution's head curator.
+                  </small>
+                )}
               </div>
 
               {!currentInst && (

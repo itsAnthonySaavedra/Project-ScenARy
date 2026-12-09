@@ -82,3 +82,14 @@ test("includes content linked to a POI through its targetId", () => {
     { id: "poi-1", name: "Gallery", contentTypes: ["Information"] },
   ]);
 });
+
+test("requires visitor-visible content links when building the placement catalog", () => {
+  const catalog = createPoiCatalog(
+    "institution-1",
+    landmark,
+    [{ ...poi, contentIds: [] }],
+    [{ ...draft, targetId: "poi-1" }],
+    { includeDrafts: true, linkedOnly: true },
+  );
+  assert.deepEqual(catalog.pois, []);
+});

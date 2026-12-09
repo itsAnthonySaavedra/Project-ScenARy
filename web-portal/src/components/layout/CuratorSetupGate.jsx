@@ -2,6 +2,7 @@ import React from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import { useActiveLandmark } from "../../context/ActiveLandmarkContext";
 import { useCuratorSetup } from "../../context/CuratorSetupContext";
+import { isLandmarkOnHold } from "../../lib/landmarkHold";
 
 const ALLOWED_CURATOR_PATHS = new Set([
   "/institution/landmarks",
@@ -122,7 +123,9 @@ const CuratorSetupGate = ({ children }) => {
                     ? "Upload a map or floor plan for this site, then place a marker for every published point of interest before continuing."
                     : currentStep.key === "vrModel"
                       ? "A Model Creator prepares the 3D experience. Accept it, request edits with feedback, or reject it. The site cannot be published until the experience is accepted."
-                      : "Complete and save each required item, then publish the site from its readiness panel. Setup stays locked until this site is ready and published."}
+                      : currentStep.key === "published" && isLandmarkOnHold(landmark)
+                        ? `A System Admin put this site on hold${landmark.holdReason ? `: ${landmark.holdReason}` : "."} Make the requested changes, then mark it ready for review in Site Details. Only a System Admin can make it visible to visitors.`
+                        : "Complete and save each required item, then publish the site from its readiness panel. Setup stays locked until this site is ready and published."}
         </p>
         {isPoiContentSupportRoute && (
           <Link

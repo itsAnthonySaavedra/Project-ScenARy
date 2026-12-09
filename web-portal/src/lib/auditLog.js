@@ -4,6 +4,7 @@ import { db } from "./firebase";
 export const writeAuditLog = async ({
   actorId = null,
   actorName = null,
+  actorEmail = null,
   actorRole = null,
   action,
   entityType,
@@ -13,18 +14,21 @@ export const writeAuditLog = async ({
 }) => {
   try {
     let resolvedActorName = actorName;
-    if (!resolvedActorName && actorId) {
+    let resolvedActorEmail = actorEmail;
+    if ((!resolvedActorName || !resolvedActorEmail) && actorId) {
       try {
         const actorSnapshot = await getDoc(doc(db, "users", actorId));
         const profile = actorSnapshot.exists() ? actorSnapshot.data() : {};
-        resolvedActorName = profile.username || profile.name || profile.displayName || profile.email?.split("@")[0] || null;
+        resolvedActorName ||= profile.username || profile.name || profile.displayName || profile.email?.split("@")[0] || null;
+        resolvedActorEmail ||= profile.email || null;
       } catch {
-        resolvedActorName = null;
+        // Keep whatever the caller provided.
       }
     }
     await addDoc(collection(db, "auditLogs"), {
       actorId,
-      actorName: resolvedActorName,
+      actorName: resolvedActorName || null,
+      actorEmail: resolvedActorEmail || null,
       actorRole,
       action,
       entityType,

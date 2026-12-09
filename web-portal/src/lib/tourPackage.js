@@ -158,7 +158,7 @@ export function validateTourRecords(manifest, landmark, pois, contents, options)
   if (landmark?.id !== landmarkId || !isTourDocumentId(institutionId)) {
     throw new Error("The landmark for this tour is no longer available. Choose a landmark again.");
   }
-  const catalog = createPoiCatalog(institutionId, landmark, pois, contents, options);
+  const catalog = createPoiCatalog(institutionId, landmark, pois, contents, { ...options, linkedOnly: true });
   const available = new Map(catalog.pois.map((poi) => [poi.id, poi]));
   const poiNames = new Map(pois.filter((poi) => poi.institutionId === institutionId).map((poi) => [poi.id, poi.name]));
   const stops = manifest.exhibits.map(({ anchor, poiId }) => {
@@ -247,14 +247,26 @@ export async function inspectTourModel(file) {
   const model = await readModelScene(file);
   const { scene } = model;
   const hasSpawn = validateModelAnchors(scene, []);
-  const usesDefaultColor = !scene.images?.length && Array.isArray(scene.meshes) && scene.meshes.some((mesh) =>
-    Array.isArray(mesh?.primitives) && mesh.primitives.some((primitive) => {
-      const material = scene.materials?.[primitive?.material];
-      return material && !material.pbrMetallicRoughness?.baseColorFactor &&
-        !material.pbrMetallicRoughness?.baseColorTexture &&
-        !Number.isInteger(primitive.attributes?.COLOR_0);
-    }));
-  return { ...model, hasSpawn, usesDefaultColor };
+  return { ...model, hasSpawn, ...inspectGlbMaterials(scene) };
+}
+
+export function inspectGlbMaterials(scene) {
+  const primitives = Array.isArray(scene?.meshes)
+    ? scene.meshes.flatMap((mesh) => Array.isArray(mesh?.primitives) ? mesh.primitives : [])
+    : [];
+  const usesDefaultColor = primitives.some((primitive) => {
+    const material = scene.materials?.[primitive?.material];
+    return material && !material.extensions?.KHR_materials_pbrSpecularGlossiness &&
+      !material.pbrMetallicRoughness?.baseColorFactor &&
+      !material.pbrMetallicRoughness?.baseColorTexture &&
+      !Number.isInteger(primitive.attributes?.COLOR_0);
+  });
+  const missingBaseColorUv = primitives.some((primitive) => {
+    const texture = scene.materials?.[primitive?.material]?.pbrMetallicRoughness?.baseColorTexture;
+    const texCoord = texture?.extensions?.KHR_texture_transform?.texCoord ?? texture?.texCoord ?? 0;
+    return texture && !Number.isInteger(primitive.attributes?.["TEXCOORD_" + texCoord]);
+  });
+  return { usesDefaultColor, missingBaseColorUv };
 }
 
 function validateModelAnchors(scene, exhibits) {
@@ -336,7 +348,7 @@ export async function createPlacedTour(file, landmarkId, stops, spawnPoint) {
   const padding = (4 - json.length % 4) % 4;
   const total = 20 + json.length + padding + file.size - binaryOffset;
   if (json.length + padding > MAX_SCENE_JSON_BYTES || total > MAX_TOUR_MODEL_BYTES) {
-    throw new Error("The model with the new stops exceeds the GLB upload limit.");
+    throw new Error("The model with the new POI markers exceeds the GLB upload limit.");
   }
   const header = new DataView(new ArrayBuffer(20));
   [0x46546c67, 2, total, json.length + padding, 0x4e4f534a]
