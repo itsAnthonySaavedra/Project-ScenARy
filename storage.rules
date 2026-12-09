@@ -1,0 +1,111 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userProfile() {
+      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return signedIn() && userProfile().get('role', '') in ['admin', 'superadmin'];
+    }
+
+    function isCurator() {
+      return signedIn() && userProfile().get('role', '') in ['institution', 'institute', 'curator'];
+    }
+
+    function isModelCreator() {
+      return signedIn()
+        && userProfile().get('role', '') == '3d-modeler'
+        && !(userProfile().get('status', 'Active').lower() in ['inactive', 'deactivated', 'banned']);
+    }
+
+    function belongsToInstitution(institutionId) {
+      return signedIn() && (
+        userProfile().get('institutionId', '') == institutionId
+        || institutionId in userProfile().get('institutionIds', [])
+      );
+    }
+
+    function isActiveInstitution(institutionId) {
+      let institution = firestore.get(/databases/(default)/documents/institutions/$(institutionId));
+      return institution != null && institution.data.get('isActive', true) != false;
+    }
+
+    function canManageInstitution(institutionId) {
+      return isAdmin() || (isCurator() && belongsToInstitution(institutionId));
+    }
+
+    function canCollaborate(institutionId) {
+      return canManageInstitution(institutionId)
+        || (isModelCreator() && belongsToInstitution(institutionId));
+    }
+
+    function validImage() {
+      return request.resource.contentType in ['image/jpeg', 'image/png', 'image/webp'];
+    }
+
+    function validSmallImage() {
+      return request.resource.size <= 10 * 1024 * 1024 && validImage();
+    }
+
+    match /markers/{institutionId}/{fileName} {
+      allow read: if true;
+      allow create, update: if canManageInstitution(institutionId) && validSmallImage();
+      allow delete: if canManageInstitution(institutionId);
+    }
+
+    match /content-images/{institutionId}/{fileName} {
+      allow read: if true;
+      allow create, update: if canManageInstitution(institutionId) && validSmallImage();
+      allow delete: if canManageInstitution(institutionId);
+    }
+
+    match /poi-images/{institutionId}/{fileName} {
+      allow read: if true;
+      allow create, update: if canManageInstitution(institutionId) && validSmallImage();
+      allow delete: if canManageInstitution(institutionId);
+    }
+
+    match /content-models/{institutionId}/{fileName} {
+      function validModel() {
+        return request.resource.size <= 1024 * 1024 * 1024
+          && request.resource.contentType == 'model/gltf-binary';
+      }
+
+      function wasUploadedByCaller() {
+        return resource.metadata.get('uploadedBy', '') == request.auth.uid;
+      }
+
+      allow read: if true;
+      allow create: if validModel() && (isAdmin() || (isModelCreator()
+        && isActiveInstitution(institutionId)
+        && request.resource.metadata.get('uploadedBy', request.auth.uid) == request.auth.uid));
+      allow update: if isAdmin() && validModel();
+      // A failed submission can clean up its own file, even if the site was just deactivated.
+      allow delete: if isAdmin() || (isModelCreator() && wasUploadedByCaller());
+    }
+
+    match /collaboration-files/{institutionId}/{landmarkId}/{fileName} {
+      allow read: if canCollaborate(institutionId);
+      allow create, update: if canCollaborate(institutionId)
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType in [
+          'image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'application/json',
+          'video/mp4', 'video/webm', 'video/quicktime'
+        ];
+      allow delete: if canCollaborate(institutionId);
+    }
+
+    match /floor-plans/{institutionId}/{fileName} {
+      allow read: if true;
+      allow create, update: if canManageInstitution(institutionId)
+        && request.resource.size <= 15 * 1024 * 1024
+        && (validImage() || request.resource.contentType == 'application/pdf');
+      allow delete: if canManageInstitution(institutionId);
+    }
+  }
+}

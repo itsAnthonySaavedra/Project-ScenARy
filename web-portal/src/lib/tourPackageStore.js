@@ -96,7 +96,9 @@ export async function savePlainModelDraft({
   try {
     if (file) {
       const namedFile = new File([file], `${contentRef.id}-${file.name}`, { type: "model/gltf-binary" });
-      uploaded = await uploadStorageFile(namedFile, `content-models/${institutionId}`, onProgress);
+      uploaded = await uploadStorageFile(namedFile, `content-models/${institutionId}`, onProgress, {
+        uploadedBy: modelerUid,
+      });
     }
     await runTransaction(db, async (transaction) => {
       const destination = await checkDestination((ref) => transaction.get(ref));
@@ -212,7 +214,7 @@ export async function saveTourDraft(
     throw new Error("The tour destination changed. Choose the landmark again before submitting.");
   }
   if (allowedInstitutionId && target.institutionId !== allowedInstitutionId) {
-    throw new Error("This 3D Modeler account can only upload tours for its assigned institution.");
+    throw new Error("The package belongs to a different institution than the selected site.");
   }
 
   const contentRef = doc(collection(db, "content"));
@@ -223,7 +225,9 @@ export async function saveTourDraft(
   const file = new File([tour.model], `${contentRef.id}-${fileName}`, { type: "model/gltf-binary" });
   let uploaded;
   try {
-    uploaded = await uploadStorageFile(file, `content-models/${target.institutionId}`, onProgress);
+    uploaded = await uploadStorageFile(file, `content-models/${target.institutionId}`, onProgress, {
+      uploadedBy: modelerUid,
+    });
     await runTransaction(db, async (transaction) => {
       const read = (ref) => transaction.get(ref);
       const current = await readTourReferences(target.manifest, read, { includeDrafts: true });

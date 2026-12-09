@@ -38,7 +38,7 @@ export default function TourPackageUpload({
       const parsed = await readTourPackage(file);
       const destination = await inspectTourTarget(parsed.manifest, { includeDrafts: true });
       if (allowedInstitutionId && destination.institutionId !== allowedInstitutionId) {
-        throw new Error(modelerImport ? "This package belongs to a different institution. Choose the matching institution and site in the workspace." : "This Model Creator account can only upload tours for its assigned institution.");
+        throw new Error("This package belongs to a different institution. Choose the matching institution and site.");
       }
       if (allowedLandmarkId && destination.landmark.id !== allowedLandmarkId) {
         throw new Error("Select the active site in the workspace before importing its tour ZIP.");
@@ -79,7 +79,7 @@ export default function TourPackageUpload({
       });
       onSaved(saved);
     } catch (failure) {
-      setError(getFirebaseErrorMessage(failure, failure.message || "Unable to save the tour. Check Firebase access and retry."));
+      setError(getFirebaseErrorMessage(failure, failure.message || "Unable to save the tour. Try again or contact a ScenARy administrator."));
     } finally {
       setSaving(false);
     }
