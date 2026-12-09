@@ -4,8 +4,9 @@ import { useAuth } from "../../context/AuthContext";
 import styles from "./Layout.module.css";
 import pickerStyles from "./ActiveSitePicker.module.css";
 import { isLandmarkOnHold, isLandmarkPublished } from "../../lib/landmarkHold";
-import { doc, getDoc } from "firebase/firestore";
+import { doc, getDoc, onSnapshot } from "firebase/firestore";
 import { db } from "../../lib/firebase";
+import { getProfileDisplayName } from "../../lib/displayName";
 import { useActiveLandmark } from "../../context/ActiveLandmarkContext";
 import { useCuratorSetup } from "../../context/CuratorSetupContext";
 
@@ -269,53 +270,59 @@ const Sidebar: React.FC<SidebarProps> = ({ role: initialRole }) => {
     initialRole || "admin",
   );
   const [displayName, setDisplayName] = useState("Loading...");
+  const [institutionId, setInstitutionId] = useState("");
   const [institutionName, setInstitutionName] = useState("");
 
-  // Fetch user info from Firestore if logged in
+  // Watch the signed-in user's profile so a display name saved on the Profile page shows here at once.
   useEffect(() => {
-    const fetchUserInfo = async () => {
-      if (!currentUser) return;
+    if (!currentUser) return undefined;
 
-      try {
-        const userRef = doc(db, "users", currentUser.uid);
-        const snap = await getDoc(userRef);
-
-        if (snap.exists()) {
-          const data = snap.data();
-          const userRole = String(data.role || "").toLowerCase();
-          const nextRole =
-            userRole === "superadmin"
-              ? "superadmin"
-              : userRole === "admin"
-                ? "admin"
-                : userRole === "3d-modeler"
-                  ? "3d-modeler"
-                  : "institution";
-          setRole(nextRole);
-
-          setDisplayName(data.name || "User");
-
-          // Curators belong to one institution; show its name under theirs.
-          const institutionId = String(data.institutionId || "").trim();
-          if (nextRole === "institution" && institutionId) {
-            try {
-              const institution = await getDoc(doc(db, "institutions", institutionId));
-              setInstitutionName(institution.exists() ? String(institution.data().name || "") : "");
-            } catch (institutionError) {
-              console.error("Unable to load the curator's institution name:", institutionError);
-            }
-          } else {
-            setInstitutionName("");
-          }
-        }
-      } catch (err) {
+    return onSnapshot(
+      doc(db, "users", currentUser.uid),
+      (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data();
+        const userRole = String(data.role || "").toLowerCase();
+        const nextRole =
+          userRole === "superadmin"
+            ? "superadmin"
+            : userRole === "admin"
+              ? "admin"
+              : userRole === "3d-modeler"
+                ? "3d-modeler"
+                : "institution";
+        setRole(nextRole);
+        setDisplayName(getProfileDisplayName(data) || "User");
+        // Curators belong to one institution; show its name under theirs.
+        setInstitutionId(nextRole === "institution" ? String(data.institutionId || "").trim() : "");
+      },
+      (err) => {
         console.error("Error fetching user info:", err);
         setDisplayName(currentUser.email || "User");
-      }
-    };
-
-    fetchUserInfo();
+      },
+    );
   }, [currentUser]);
+
+  useEffect(() => {
+    if (!institutionId) {
+      setInstitutionName("");
+      return undefined;
+    }
+
+    let cancelled = false;
+    getDoc(doc(db, "institutions", institutionId))
+      .then((institution) => {
+        if (!cancelled) {
+          setInstitutionName(institution.exists() ? String(institution.data().name || "") : "");
+        }
+      })
+      .catch((institutionError) => {
+        console.error("Unable to load the curator's institution name:", institutionError);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [institutionId]);
 
   const adminLinks = [
     { path: "/admin/dashboard", icon: "fa-chart-line", label: "Dashboard" },
