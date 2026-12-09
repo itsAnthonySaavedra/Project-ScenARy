@@ -1,6 +1,39 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findStoragePaths, isContentForLandmark } from "./landmarkAttachments.js";
+import { findStoragePaths, getFeedbackLandmarkId, isContentForLandmark } from "./landmarkAttachments.js";
+
+test("getFeedbackLandmarkId traces feedback to its landmark by landmark, POI, or content", () => {
+  const sites = {
+    landmarks: [
+      { id: "fort", contentIds: ["fort-info"] },
+      { id: "cross", contentIds: [] },
+    ],
+    pois: [{ id: "poi-1", landmarkId: "cross", contentIds: ["poi-quiz"] }],
+    contents: [
+      { id: "fort-info" },
+      { id: "model", data: { landmarkId: "fort" } },
+      { id: "poi-fact", targetId: "poi-1" },
+      { id: "poi-quiz" },
+    ],
+  };
+  const site = (feedback) => getFeedbackLandmarkId(feedback, sites);
+
+  assert.equal(site({ landmarkId: "cross" }), "cross");
+  assert.equal(site({ poiId: "poi-1" }), "cross");
+  assert.equal(site({ contentId: "model" }), "fort");
+  assert.equal(site({ contentId: "poi-fact" }), "cross");
+  assert.equal(site({ contentId: "fort-info" }), "fort");
+  assert.equal(site({ contentId: "poi-quiz" }), "cross");
+});
+
+test("getFeedbackLandmarkId returns empty when the site can't be traced", () => {
+  const sites = { landmarks: [{ id: "fort" }], pois: [], contents: [] };
+
+  assert.equal(getFeedbackLandmarkId({ rating: 5 }, sites), "");
+  assert.equal(getFeedbackLandmarkId({ landmarkId: "deleted-site" }, sites), "");
+  assert.equal(getFeedbackLandmarkId({ contentId: "missing" }, sites), "");
+  assert.equal(getFeedbackLandmarkId(null, sites), "");
+});
 
 test("findStoragePaths collects every *StoragePath value at any depth, once each", () => {
   const paths = findStoragePaths([

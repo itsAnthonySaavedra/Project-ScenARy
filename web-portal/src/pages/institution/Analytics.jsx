@@ -16,7 +16,6 @@ import { onAuthStateChanged } from "firebase/auth";
 import { auth, db } from "../../lib/firebase";
 import PageHeader from "../../components/common/PageHeader";
 import {
-  findNumericValue,
   formatAnalyticsDate,
   formatDuration,
   getRatingStats,
@@ -24,9 +23,11 @@ import {
   cleanFeedbackComment,
   loadFeedback,
   loadUserAnalytics,
-  toRating,
 } from "../../lib/userAnalytics";
 import { MODEL_CONTENT_TYPE, LEGACY_MODEL_CONTENT_TYPES } from "../../lib/contentTypes";
+import { isContentForLandmark } from "../../lib/landmarkAttachments";
+import { isLandmarkOnHold, isLandmarkPublished } from "../../lib/landmarkHold";
+import { useActiveLandmark } from "../../context/ActiveLandmarkContext";
 import { getFirebaseErrorMessage } from "../../lib/firebaseErrorMessage";
 import dashboardStyles from "../../components/features/dashboard/Dashboard.module.css";
 
@@ -42,26 +43,20 @@ ChartJS.register(
 );
 
 const InstituteAnalytics = () => {
-  const [analytics, setAnalytics] = useState({
-    content: 0,
-    published: 0,
-    landmarks: 0,
-    pois: 0,
-    byType: {},
-    interactionCount: 0,
-    ratingCount: 0,
-    ratingTotal: 0,
-    commentCount: 0,
-  });
+  // Analytics follow the site picked in the sidebar. Content, points of interest, feedback and
+  // revenue can be split by site; the phone app's click/quiz/session summaries are stored per
+  // institution only, so those sections stay institution-wide and say so.
+  const { activeLandmarkId, landmarks: siteLandmarks } = useActiveLandmark();
+  const [contents, setContents] = useState([]);
+  const [pois, setPois] = useState([]);
+  const [transactions, setTransactions] = useState([]);
+  const [interactionCount, setInteractionCount] = useState(0);
   const [userAnalytics, setUserAnalytics] = useState([]);
-  const [selectedUserId, setSelectedUserId] = useState("");
-  const [userSearchTerm, setUserSearchTerm] = useState("");
   const [feedbackSearchTerm, setFeedbackSearchTerm] = useState("");
   const [feedback, setFeedback] = useState([]);
   const [feedbackPeriod, setFeedbackPeriod] = useState("30");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [siteRevenue, setSiteRevenue] = useState({ amountCentavos: 0, passCount: 0 });
   const [siteRevenueLoading, setSiteRevenueLoading] = useState(true);
   const [siteRevenueError, setSiteRevenueError] = useState("");
 
@@ -84,9 +79,8 @@ const InstituteAnalytics = () => {
 
         setSiteRevenueLoading(true);
         setSiteRevenueError("");
-        const [contentSnap, landmarkSnap, poiSnap, analyticsRows, feedbackRows, revenueSnap] = await Promise.all([
+        const [contentSnap, poiSnap, analyticsRows, feedbackRows, revenueSnap] = await Promise.all([
           getDocs(query(collection(db, "content"), where("institutionId", "==", institutionId))),
-          getDocs(query(collection(db, "landmarks"), where("institutionId", "==", institutionId))),
           getDocs(query(collection(db, "pois"), where("institutionId", "==", institutionId))),
           loadUserAnalytics(institutionId),
           loadFeedback(institutionId),
@@ -99,41 +93,23 @@ const InstituteAnalytics = () => {
           }),
         ]);
 
-        if (revenueSnap) {
-          const transactions = revenueSnap.docs
+        setTransactions(
+          (revenueSnap?.docs || [])
             .map((item) => item.data())
             .filter(
               (item) =>
                 item.currency === "PHP" &&
                 Number.isSafeInteger(item.amountCentavos) &&
                 item.amountCentavos >= 0,
-            );
-          setSiteRevenue({
-            amountCentavos: transactions.reduce((total, item) => total + item.amountCentavos, 0),
-            passCount: transactions.length,
-          });
-        } else {
-          setSiteRevenue({ amountCentavos: 0, passCount: 0 });
-        }
+            ),
+        );
         setSiteRevenueLoading(false);
 
-        const byType = contentSnap.docs.reduce((counts, item) => {
-          const type = item.data().type || "Other";
-          counts[type] = (counts[type] || 0) + 1;
-          return counts;
-        }, {});
-
-        setAnalytics({
-          content: contentSnap.size,
-          published: contentSnap.docs.filter((item) => item.data().status === "Published").length,
-          landmarks: landmarkSnap.size,
-          pois: poiSnap.size,
-          byType,
-          interactionCount: analyticsRows.reduce((total, item) => total + Number(item.interactionCount || 0), 0),
-          ratingCount: analyticsRows.reduce((total, item) => total + Number(item.ratingCount || 0), 0),
-          ratingTotal: analyticsRows.reduce((total, item) => total + toRating(item), 0),
-          commentCount: feedbackRows.filter((item) => item.comment?.trim()).length,
-        });
+        setContents(contentSnap.docs.map((item) => ({ ...item.data(), id: item.id })));
+        setPois(poiSnap.docs.map((item) => ({ ...item.data(), id: item.id })));
+        setInteractionCount(
+          analyticsRows.reduce((total, item) => total + Number(item.interactionCount || 0), 0),
+        );
         setUserAnalytics(analyticsRows);
         setFeedback(feedbackRows);
       } catch (fetchError) {
@@ -147,6 +123,47 @@ const InstituteAnalytics = () => {
 
     return unsubscribe;
   }, []);
+
+  // --- Split everything that records a site down to the active site ---
+  const activeSite = siteLandmarks.find((item) => item.id === activeLandmarkId) || null;
+  const activeSiteName = activeSite?.landmarkName || activeSite?.institutionName || "this site";
+  const sitePois = pois.filter((poi) => poi.landmarkId === activeLandmarkId);
+  const sitePoiIds = new Set(sitePois.map((poi) => poi.id));
+  const linkedContentIds = new Set(
+    [
+      ...(Array.isArray(activeSite?.contentIds) ? activeSite.contentIds : []),
+      activeSite?.vrPublishedContentId,
+      ...sitePois.flatMap((poi) => (Array.isArray(poi.contentIds) ? poi.contentIds : [])),
+    ].filter(Boolean),
+  );
+  const siteContent = activeLandmarkId
+    ? contents.filter((item) => isContentForLandmark(item, activeLandmarkId, sitePoiIds, linkedContentIds))
+    : [];
+  const siteContentIds = new Set(siteContent.map((item) => item.id));
+  const isSiteFeedback = (item) =>
+    item.landmarkId === activeLandmarkId ||
+    (item.poiId && sitePoiIds.has(item.poiId)) ||
+    (item.contentId && siteContentIds.has(item.contentId));
+  const siteFeedback = feedback.filter(isSiteFeedback);
+  const untaggedFeedbackCount = feedback.filter((item) => !item.landmarkId && !item.poiId && !item.contentId).length;
+  const siteTransactions = transactions.filter((item) => item.landmarkId === activeLandmarkId);
+  const untaggedTransactions = transactions.filter((item) => !item.landmarkId);
+  const sumCentavos = (rows) => rows.reduce((total, item) => total + item.amountCentavos, 0);
+  const analytics = {
+    content: siteContent.length,
+    published: siteContent.filter((item) => item.status === "Published").length,
+    pois: sitePois.length,
+    byType: siteContent.reduce((counts, item) => {
+      const type = item.type || "Other";
+      counts[type] = (counts[type] || 0) + 1;
+      return counts;
+    }, {}),
+  };
+  const siteStatusLabel = !activeSite
+    ? "-"
+    : isLandmarkOnHold(activeSite)
+      ? "On hold"
+      : isLandmarkPublished(activeSite) ? "Published" : "Unpublished";
 
   const contentTypeOrder = ["Information", "Quiz", MODEL_CONTENT_TYPE];
   const contentTypeCounts = contentTypeOrder.map((type) => ({
@@ -162,23 +179,16 @@ const InstituteAnalytics = () => {
   const periodStart = new Date();
   periodStart.setHours(0, 0, 0, 0);
   periodStart.setDate(periodStart.getDate() - periodDays + 1);
-  const feedbackForPeriod = feedback.filter((item) => {
+  const feedbackForPeriod = siteFeedback.filter((item) => {
     const date = typeof item.createdAt?.toDate === "function" ? item.createdAt.toDate() : new Date(item.createdAt);
     return !Number.isNaN(date.getTime()) && date >= periodStart;
   });
-  const userQuery = userSearchTerm.trim().toLowerCase();
   const feedbackQuery = feedbackSearchTerm.trim().toLowerCase();
-  const filteredUsers = userAnalytics.filter((item) =>
-    [item.username, item.email, item.userId]
-      .some((value) => String(value || "").toLowerCase().includes(userQuery)),
-  );
   const filteredFeedback = feedbackForPeriod.filter((item) =>
     [item.username, item.email, item.comment, item.rating]
       .some((value) => String(value ?? "").toLowerCase().includes(feedbackQuery)),
   );
   const ratingStats = getRatingStats(feedbackForPeriod);
-  const selectedUser = userAnalytics.find((item) => item.id === selectedUserId);
-  const selectedUserMetrics = selectedUser ? getUserAnalyticsMetrics(selectedUser) : null;
   const engagementTotals = userAnalytics.reduce((totals, item) => {
     const metrics = getUserAnalyticsMetrics(item);
     return {
@@ -195,17 +205,13 @@ const InstituteAnalytics = () => {
   const institutionQuizAverage = engagementTotals.quizQuestions
     ? (engagementTotals.quizCorrect / engagementTotals.quizQuestions) * 100
     : null;
+  const formatPeso = (centavos) =>
+    new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(centavos / 100);
   const siteRevenueLabel = siteRevenueError
     ? "Unavailable"
     : siteRevenueLoading
       ? "Loading..."
-      : new Intl.NumberFormat("en-PH", {
-        style: "currency",
-        currency: "PHP",
-      }).format(siteRevenue.amountCentavos / 100);
-  const selectedUserFeedback = selectedUser
-    ? feedbackForPeriod.filter((item) => item.userId === (selectedUser.userId || selectedUser.id))
-    : [];
+      : formatPeso(sumCentavos(siteTransactions));
   const feedbackTrend = Array.from({ length: periodDays }, (_, index) => {
     const date = new Date(periodStart);
     date.setDate(periodStart.getDate() + index);
@@ -253,12 +259,12 @@ const InstituteAnalytics = () => {
   return (
     <div>
       <PageHeader
-        eyebrow="Institution reports"
+        eyebrow={`Site reports · ${activeSiteName}`}
         title="Analytics"
-        description="Review visitor interactions, content performance, and recorded access revenue."
+        description="Content, feedback, and day-pass revenue for the site selected in the sidebar. Switch sites with the Active Site picker."
       />
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap", marginBottom: "1rem" }}>
-        <p style={{ color: "#aaa", margin: 0 }}>Interaction totals and user summaries are all-time. Feedback below follows the selected period.</p>
+        <p style={{ color: "#aaa", margin: 0 }}>Feedback below follows the selected period. Interaction totals are all-time.</p>
         <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", color: "#ddd" }} htmlFor="feedback-period">Feedback period
           <select id="feedback-period" value={feedbackPeriod} onChange={(event) => setFeedbackPeriod(event.target.value)} style={{ padding: "0.5rem", background: "#111", color: "#fff", border: "1px solid #555" }}>
             <option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option>
@@ -289,8 +295,8 @@ const InstituteAnalytics = () => {
             <i className="fa-solid fa-landmark" style={{ width: "auto", height: "auto" }}></i>
           </div>
           <div className={dashboardStyles.statInfo}>
-            <h3>Landmarks</h3>
-            <div className={dashboardStyles.value}>{analytics.landmarks}</div>
+            <h3>Site status</h3>
+            <div className={dashboardStyles.value}>{siteStatusLabel}</div>
           </div>
         </div>
         <div className={dashboardStyles.statCard}>
@@ -300,15 +306,6 @@ const InstituteAnalytics = () => {
           <div className={dashboardStyles.statInfo}>
             <h3>Points of Interest</h3>
             <div className={dashboardStyles.value}>{analytics.pois}</div>
-          </div>
-        </div>
-        <div className={dashboardStyles.statCard}>
-          <div className={dashboardStyles.statIcon} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-            <i className="fa-solid fa-hand-pointer" style={{ width: "auto", height: "auto" }}></i>
-          </div>
-          <div className={dashboardStyles.statInfo}>
-            <h3>User interactions</h3>
-            <div className={dashboardStyles.value}>{analytics.interactionCount}</div>
           </div>
         </div>
         <div className={dashboardStyles.statCard}>
@@ -329,7 +326,7 @@ const InstituteAnalytics = () => {
             <h3>Recorded pass revenue</h3>
             <div className={dashboardStyles.value}>{siteRevenueLabel}</div>
             <small style={{ color: "#888" }}>
-              {siteRevenue.passCount} recorded day passes
+              {siteTransactions.length} recorded day passes for this site
             </small>
           </div>
         </div>
@@ -338,11 +335,29 @@ const InstituteAnalytics = () => {
         <p role="alert" style={{ color: "#fca5a5" }}>{siteRevenueError}</p>
       ) : (
         <p style={{ color: "#888" }}>
-          Revenue reflects System Admin-granted day passes recorded for your institution. One-minute tests and phone purchases are not included.
+          Revenue reflects System Admin-granted day passes recorded for this site. One-minute tests and phone purchases are not included.
+          {untaggedTransactions.length > 0 && (
+            <> {formatPeso(sumCentavos(untaggedTransactions))} from {untaggedTransactions.length} older pass
+              {untaggedTransactions.length === 1 ? "" : "es"} doesn&apos;t record a site, so it isn&apos;t counted here.</>
+          )}
+        </p>
+      )}
+      {untaggedFeedbackCount > 0 && (
+        <p style={{ color: "#888", marginTop: 0 }}>
+          {untaggedFeedbackCount} feedback {untaggedFeedbackCount === 1 ? "entry doesn't" : "entries don't"} record a site,
+          so {untaggedFeedbackCount === 1 ? "it isn't" : "they aren't"} counted in this site&apos;s ratings or comments.
         </p>
       )}
 
+      <h2 style={{ color: "#f3d16f", fontSize: "1.1rem", margin: "2rem 0 0.25rem" }}>Visitor activity · whole institution</h2>
+      <p style={{ color: "#888", margin: "0 0 1rem" }}>
+        The phone app saves clicks, quizzes, and sessions per institution, not per site, so these totals cover every site.
+      </p>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", gap: "1rem", marginBottom: "2.5rem" }}>
+        <section className={dashboardStyles.chartCard}>
+          <h3>Interactions</h3>
+          <div style={{ display: "flex", justifyContent: "space-between", color: "#ddd" }}><span>All interactions</span><strong>{interactionCount}</strong></div>
+        </section>
         <section className={dashboardStyles.chartCard}>
           <h3>Clicks</h3>
           <div style={{ display: "grid", gap: "0.65rem" }}>
@@ -370,7 +385,7 @@ const InstituteAnalytics = () => {
       <div
         className={`${dashboardStyles.chartCard} ${dashboardStyles.fullWidth}`}
       >
-        <h3>Content By Type</h3>
+        <h3>Content By Type · {activeSiteName}</h3>
         <div className={dashboardStyles.chartContainer}>
           <Bar
             data={engagementData}
@@ -388,19 +403,6 @@ const InstituteAnalytics = () => {
       <div className={`${dashboardStyles.chartCard} ${dashboardStyles.fullWidth}`} style={{ marginTop: "2rem" }}><h3>Feedback activity</h3>{feedbackForPeriod.length === 0 ? <p style={{ color: "#888" }}>No feedback in this period.</p> : <div className={dashboardStyles.chartContainer}><Bar data={feedbackTrendData} options={{ ...options, maintainAspectRatio: false, scales: { ...options.scales, x: { ...options.scales.x, ticks: { ...options.scales.x.ticks, maxTicksLimit: 10 } } } }} /></div>}</div>
       <div className={`${dashboardStyles.chartCard} ${dashboardStyles.fullWidth}`} style={{ marginTop: "2rem" }}><h3>Rating Distribution</h3>{ratingStats.reviewCount === 0 ? <p style={{ color: "#888" }}>No star ratings in this period.</p> : ratingStats.distribution.map((item) => <div key={item.rating} style={{ display: "grid", gridTemplateColumns: "70px 1fr 50px", gap: "0.75rem", alignItems: "center", margin: "0.5rem 0" }}><span>{item.rating} star{item.rating === 1 ? "" : "s"}</span><div style={{ height: "8px", background: "#333" }}><div style={{ width: `${(item.count / ratingStats.reviewCount) * 100}%`, height: "100%", background: "#d4af37" }} /></div><span style={{ color: "#aaa" }}>{item.count}</span></div>)}</div>
       <div className={dashboardStyles.chartsGrid} style={{ marginTop: "2rem" }}>
-        <div className={`${dashboardStyles.chartCard} ${dashboardStyles.fullWidth}`}>
-          <h3>Users</h3>
-          <input
-            type="search"
-            aria-label="Search users"
-            placeholder="Search users by name or email"
-            value={userSearchTerm}
-            onChange={(event) => setUserSearchTerm(event.target.value)}
-            style={{ width: "min(100%, 360px)", padding: "0.65rem", marginBottom: "1rem", background: "#111", color: "#fff", border: "1px solid #444", borderRadius: "4px" }}
-          />
-          {userAnalytics.length === 0 ? <p style={{ color: "#888" }}>No cached user analytics yet.</p> : filteredUsers.length === 0 ? <p style={{ color: "#888" }}>No users match that search.</p> : <div style={{ overflowX: "auto" }}><table style={{ width: "100%", textAlign: "left" }}><thead><tr><th>User</th><th>Interactions</th><th>AR clicks</th><th>VR clicks</th><th>Quiz clicks</th><th>Quiz attempts</th><th>Sessions</th><th>Session time</th><th>Last active</th></tr></thead><tbody>{filteredUsers.slice().sort((left, right) => left.username.localeCompare(right.username)).map((item) => { const metrics = getUserAnalyticsMetrics(item); return <tr key={item.id}><td><button type="button" onClick={() => setSelectedUserId(item.id)} style={{ border: 0, padding: 0, background: "none", color: "#d4af37", cursor: "pointer", textDecoration: "underline" }}>{item.username}</button></td><td>{findNumericValue(item, ["interactionCount"]) || 0}</td><td>{metrics.arClicks}</td><td>{metrics.vrClicks}</td><td>{metrics.quizClicks}</td><td>{metrics.quizAttempts}</td><td>{metrics.sessionCount}</td><td>{formatDuration(metrics.totalSessionDurationSeconds)}</td><td>{formatAnalyticsDate(metrics.lastActiveAt)}</td></tr>; })}</tbody></table></div>}
-        </div>
-        {selectedUser && <div className={`${dashboardStyles.chartCard} ${dashboardStyles.fullWidth}`}><div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem" }}><h3>{selectedUser.username}</h3><button type="button" onClick={() => setSelectedUserId("")} style={{ border: "1px solid #777", color: "#ddd", background: "transparent", padding: "0.45rem 0.75rem", cursor: "pointer" }}>Back to users</button></div><div style={{ overflowX: "auto" }}><table style={{ width: "100%", textAlign: "left" }}><thead><tr><th>Interactions</th><th>AR clicks</th><th>VR clicks</th><th>Quiz clicks</th><th>Comments</th><th>Rating average</th><th>Quiz average</th><th>Quiz attempts</th><th>Sessions</th><th>Clicks / session</th><th>Avg. session</th><th>Last click</th><th>Last session</th><th>Last session duration</th><th>Last quiz</th></tr></thead><tbody><tr><td>{findNumericValue(selectedUser, ["interactionCount"]) || 0}</td><td>{selectedUserMetrics.arClicks}</td><td>{selectedUserMetrics.vrClicks}</td><td>{selectedUserMetrics.quizClicks}</td><td>{selectedUserMetrics.commentCount}</td><td>{selectedUserMetrics.ratingAverage === null ? "-" : `${selectedUserMetrics.ratingAverage.toFixed(1)} / 5`}</td><td>{selectedUserMetrics.quizAverage === null ? "-" : `${selectedUserMetrics.quizAverage.toFixed(1)}%`}</td><td>{selectedUserMetrics.quizAttempts}</td><td>{selectedUserMetrics.sessionCount}</td><td>{selectedUserMetrics.clicksPerSession === null ? "-" : selectedUserMetrics.clicksPerSession.toFixed(1)}</td><td>{formatDuration(selectedUserMetrics.averageSessionDurationSeconds)}</td><td>{formatAnalyticsDate(selectedUserMetrics.lastClickAt)}</td><td>{formatAnalyticsDate(selectedUserMetrics.lastSessionAt)}</td><td>{formatDuration(selectedUserMetrics.lastSessionDurationSeconds)}</td><td>{formatAnalyticsDate(selectedUserMetrics.lastQuizAt)}</td></tr></tbody></table></div>{selectedUserFeedback.map((item) => <p key={item.id} style={{ color: "#ccc" }}>{item.rating ? `${item.rating}/5 · ` : ""}{cleanFeedbackComment(item.comment) || "Rated without a comment"}</p>)}</div>}
         <div className={`${dashboardStyles.chartCard} ${dashboardStyles.fullWidth}`}>
           <h3>Recent Feedback ({feedbackForPeriod.filter((item) => item.comment?.trim()).length} comments)</h3>
           <input
