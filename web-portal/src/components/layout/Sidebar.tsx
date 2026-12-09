@@ -331,6 +331,7 @@ const Sidebar: React.FC<SidebarProps> = ({ role: initialRole }) => {
     { path: "/admin/pois", icon: "fa-location-dot", label: "Points of Interest" },
     { path: "/admin/users", icon: "fa-users", label: "User Management" },
     { path: "/admin/content", icon: "fa-layer-group", label: "View Content" },
+    { path: "/admin/revenue", icon: "fa-sack-dollar", label: "Revenue" },
     { path: "/admin/activity-logs", icon: "fa-list-check", label: "Activity Logs" },
     { path: "/admin/settings", icon: "fa-cog", label: "Settings" },
   ];
@@ -341,6 +342,7 @@ const Sidebar: React.FC<SidebarProps> = ({ role: initialRole }) => {
       "/admin/floor-plan",
       "/admin/pois",
       "/admin/content",
+      "/admin/revenue",
     ].includes(path),
   );
 
