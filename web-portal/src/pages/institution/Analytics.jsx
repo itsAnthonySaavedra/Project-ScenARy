@@ -26,6 +26,7 @@ import {
 } from "../../lib/userAnalytics";
 import { MODEL_CONTENT_TYPE, LEGACY_MODEL_CONTENT_TYPES } from "../../lib/contentTypes";
 import { isContentForLandmark } from "../../lib/landmarkAttachments";
+import { getSiteActivity } from "../../lib/siteActivity";
 import { isLandmarkOnHold, isLandmarkPublished } from "../../lib/landmarkHold";
 import { useActiveLandmark } from "../../context/ActiveLandmarkContext";
 import { getFirebaseErrorMessage } from "../../lib/firebaseErrorMessage";
@@ -43,9 +44,9 @@ ChartJS.register(
 );
 
 const InstituteAnalytics = () => {
-  // Analytics follow the site picked in the sidebar. Content, points of interest, feedback and
-  // revenue can be split by site; the phone app's click/quiz/session summaries are stored per
-  // institution only, so those sections stay institution-wide and say so.
+  // Analytics follow the site picked in the sidebar. Content, points of interest, feedback,
+  // revenue and visitor activity are all split by site. Visitor activity the phone app saved
+  // before it recorded the site has no landmark, so it only shows in the institution-wide line.
   const { activeLandmarkId, landmarks: siteLandmarks } = useActiveLandmark();
   const [contents, setContents] = useState([]);
   const [pois, setPois] = useState([]);
@@ -189,22 +190,18 @@ const InstituteAnalytics = () => {
       .some((value) => String(value ?? "").toLowerCase().includes(feedbackQuery)),
   );
   const ratingStats = getRatingStats(feedbackForPeriod);
+  // Institution-wide totals from each visitor's all-sites summary, including older activity.
   const engagementTotals = userAnalytics.reduce((totals, item) => {
     const metrics = getUserAnalyticsMetrics(item);
     return {
       arClicks: totals.arClicks + metrics.arClicks,
       vrClicks: totals.vrClicks + metrics.vrClicks,
       quizClicks: totals.quizClicks + metrics.quizClicks,
-      quizAttempts: totals.quizAttempts + metrics.quizAttempts,
       sessions: totals.sessions + metrics.sessionCount,
       sessionSeconds: totals.sessionSeconds + metrics.totalSessionDurationSeconds,
-      quizQuestions: totals.quizQuestions + metrics.totalQuizQuestions,
-      quizCorrect: totals.quizCorrect + (metrics.quizAverage === null ? 0 : metrics.quizAverage * metrics.totalQuizQuestions / 100),
     };
-  }, { arClicks: 0, vrClicks: 0, quizClicks: 0, quizAttempts: 0, sessions: 0, sessionSeconds: 0, quizQuestions: 0, quizCorrect: 0 });
-  const institutionQuizAverage = engagementTotals.quizQuestions
-    ? (engagementTotals.quizCorrect / engagementTotals.quizQuestions) * 100
-    : null;
+  }, { arClicks: 0, vrClicks: 0, quizClicks: 0, sessions: 0, sessionSeconds: 0 });
+  const siteActivity = getSiteActivity(userAnalytics, activeLandmarkId);
   const formatPeso = (centavos) =>
     new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(centavos / 100);
   const siteRevenueLabel = siteRevenueError
@@ -349,19 +346,22 @@ const InstituteAnalytics = () => {
         </p>
       )}
 
-      <h2 style={{ color: "#f3d16f", fontSize: "1.1rem", margin: "2rem 0 0.25rem" }}>Visitor activity · whole institution</h2>
+      <h2 style={{ color: "#f3d16f", fontSize: "1.1rem", margin: "2rem 0 0.25rem" }}>Visitor activity · {activeSiteName}</h2>
       <p style={{ color: "#888", margin: "0 0 1rem" }}>
-        The phone app saves clicks, quizzes, and sessions per institution, not per site, so these totals cover every site.
+        Clicks, quizzes, and sessions the phone app recorded at this site. Older activity saved before the app recorded sites isn&apos;t included here.
       </p>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", gap: "1rem", marginBottom: "2.5rem" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", gap: "1rem", marginBottom: "0.75rem" }}>
         <section className={dashboardStyles.chartCard}>
-          <h3>Interactions</h3>
-          <div style={{ display: "flex", justifyContent: "space-between", color: "#ddd" }}><span>All interactions</span><strong>{interactionCount}</strong></div>
+          <h3>Visitors</h3>
+          <div style={{ display: "grid", gap: "0.65rem" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", color: "#ddd" }}><span>Visitors</span><strong>{siteActivity.visitors}</strong></div>
+            <div style={{ display: "flex", justifyContent: "space-between", color: "#ddd" }}><span>Total taps</span><strong>{siteActivity.taps}</strong></div>
+          </div>
         </section>
         <section className={dashboardStyles.chartCard}>
           <h3>Clicks</h3>
           <div style={{ display: "grid", gap: "0.65rem" }}>
-            {[["AR", engagementTotals.arClicks], ["VR", engagementTotals.vrClicks], ["Quiz", engagementTotals.quizClicks]].map(([label, value]) => (
+            {[["AR", siteActivity.arClicks], ["VR", siteActivity.vrClicks], ["Quiz", siteActivity.quizClicks]].map(([label, value]) => (
               <div key={label} style={{ display: "flex", justifyContent: "space-between", color: "#ddd" }}><span>{label}</span><strong>{value}</strong></div>
             ))}
           </div>
@@ -369,18 +369,21 @@ const InstituteAnalytics = () => {
         <section className={dashboardStyles.chartCard}>
           <h3>Quizzes</h3>
           <div style={{ display: "grid", gap: "0.65rem" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", color: "#ddd" }}><span>Attempts</span><strong>{engagementTotals.quizAttempts}</strong></div>
-            <div style={{ display: "flex", justifyContent: "space-between", color: "#ddd" }}><span>Accuracy</span><strong>{institutionQuizAverage === null ? "-" : `${institutionQuizAverage.toFixed(1)}%`}</strong></div>
+            <div style={{ display: "flex", justifyContent: "space-between", color: "#ddd" }}><span>Attempts</span><strong>{siteActivity.quizAttempts}</strong></div>
+            <div style={{ display: "flex", justifyContent: "space-between", color: "#ddd" }}><span>Accuracy</span><strong>{siteActivity.quizAccuracy === null ? "-" : `${siteActivity.quizAccuracy.toFixed(1)}%`}</strong></div>
           </div>
         </section>
         <section className={dashboardStyles.chartCard}>
           <h3>Sessions</h3>
           <div style={{ display: "grid", gap: "0.65rem" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", color: "#ddd" }}><span>Sessions</span><strong>{engagementTotals.sessions}</strong></div>
-            <div style={{ display: "flex", justifyContent: "space-between", color: "#ddd" }}><span>Total time</span><strong>{formatDuration(engagementTotals.sessionSeconds)}</strong></div>
+            <div style={{ display: "flex", justifyContent: "space-between", color: "#ddd" }}><span>Sessions</span><strong>{siteActivity.sessions}</strong></div>
+            <div style={{ display: "flex", justifyContent: "space-between", color: "#ddd" }}><span>Total time</span><strong>{formatDuration(siteActivity.sessionSeconds)}</strong></div>
           </div>
         </section>
       </div>
+      <p style={{ color: "#888", margin: "0 0 2.5rem", fontSize: "0.9rem" }}>
+        Whole institution, all sites and older activity included: {interactionCount} interactions · {engagementTotals.sessions} sessions ({formatDuration(engagementTotals.sessionSeconds)}) · AR {engagementTotals.arClicks}, VR {engagementTotals.vrClicks}, Quiz {engagementTotals.quizClicks} clicks.
+      </p>
 
       <div
         className={`${dashboardStyles.chartCard} ${dashboardStyles.fullWidth}`}

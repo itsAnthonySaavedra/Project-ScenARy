@@ -97,8 +97,11 @@ Check [Firebase pricing](https://firebase.google.com/pricing) before deploying t
 The analytics screens read two Firestore collections. They are intentionally read-only until the phone app or a trusted backend begins writing data:
 
 - `userAnalytics/{userId}`: `userId`, `institutionId`, `displayName` or `email`, `interactionCount`, `ratingCount`, `ratingTotal`, `commentCount`, and `lastInteractionAt`. Quiz metrics may use `quizTotalScore` (total correct answers) with `quizTotalQuestions`, or legacy `quizScoreTotal` (percentage points) with `quizAttempts`. Other optional metrics are `clickCount`, `sessionCount`, and `totalSessionDurationSeconds`.
-- `userAnalytics/{userId}/buttonClicks/{institutionId}`: optional `institutionId`, `arClicks`, `vrClicks`, `quizClicks`, and `lastClickAt`.
-- `userAnalytics/{userId}/quizStats/{institutionId}`: optional `institutionId`, `quizzesTaken`, `totalQuestions`, `totalScore`, and `lastAttemptAt`.
+- `userAnalytics/{userId}/buttonClicks/{landmarkId}`: `institutionId`, `landmarkId`, `arClicks`, `vrClicks`, `quizClicks`, and `lastClickAt`.
+- `userAnalytics/{userId}/quizStats/{landmarkId}`: `institutionId`, `landmarkId`, `quizzesTaken`, `totalQuestions`, `totalScore` (correct answers across attempts), `score`, `attemptedAt`, and `lastAttemptAt`.
+- `userAnalytics/{userId}/landmarkSessions/{landmarkId}`: `institutionId`, `landmarkId`, `sessionCount`, `totalSessionSeconds`, `lastSessionDurationSeconds`, and `lastSessionAt`.
+
+The phone app writes one `buttonClicks`, `quizStats`, and `landmarkSessions` row per visitor per landmark, so the institution Analytics page splits visitor activity by the Active Site. Rows written before December 2026 are keyed by `{institutionId}` and have no `landmarkId`; they, and the `userAnalytics/{userId}` summary (sessions may be stored as `totalSessionSeconds`), count only toward institution-wide totals.
 - `feedback/{feedbackId}`: `userId`, `institutionId`, optional `landmarkId` or `contentId`, `rating` from 1 to 5, optional `comment`, and `createdAt`.
 
 The summary document is the cached reporting layer. A later phone integration can batch events locally and update this summary periodically, while submitting feedback as individual records. For stronger trust, move those writes behind a Firebase Cloud Function before treating the values as audit data.
