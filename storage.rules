@@ -6,7 +6,8 @@ service firebase.storage {
     }
 
     function userProfile() {
-      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+      let profile = firestore.get(/databases/(default)/documents/users/$(request.auth.uid));
+      return profile == null ? {} : profile.data;
     }
 
     function isAdmin() {
