@@ -45,7 +45,7 @@ export default function ModelerWalkthrough({ onClose, onFinish }) {
         </select>
       </label>}
       {step === 1 && <div className={styles.practicePreview}>
-        <p>Rotate the sample GLB. Choose <strong>Place starting point</strong> and click the courtyard ground. You can also choose where visitors face and place the sample POI.</p>
+        <p>Choose <strong>Place starting point</strong>, click the courtyard ground, then click where visitors should look.</p>
         <ModelSpawnPointEditor enabled={enabled} onEnabledChange={setEnabled} modelerMode
           value={spawn} onChange={setSpawn} modelUrl="/assets/models/modeler-practice.glb"
           poiOptions={practicePois} stops={markers} onStopsChange={setMarkers} onPreviewStatus={(status) => {

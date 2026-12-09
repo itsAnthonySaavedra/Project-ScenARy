@@ -18,14 +18,15 @@ function hasMostlyWhiteMaterials(scene) {
 }
 
 export default function LandmarkModelPreview({
-  src, alt, viewerRef, onLoad, onError, onClick, placementActive = false, showMaterialNotice = true, minCameraOrbit, children,
+  src, alt, viewerRef, onLoad, onError, onClick, placementActive = false, showMaterialNotice = true,
+  minCameraOrbit, showOverheadView = false, children,
 }) {
   const internalRef = useRef(null);
   const ref = viewerRef ?? internalRef;
   const [loaded, setLoaded] = useState(false);
   const [materialNotice, setMaterialNotice] = useState(false);
   const [exposure, setExposure] = useState(defaultExposure);
-  const canOrbit = loaded && !placementActive;
+  const canAdjustView = loaded && (showOverheadView || !placementActive);
 
   const zoom = (scale) => {
     const viewer = ref.current;
@@ -47,6 +48,15 @@ export default function LandmarkModelPreview({
     viewer.requestUpdate("fieldOfView");
     viewer.jumpCameraToGoal();
     setExposure(defaultExposure);
+  };
+
+  const overhead = () => {
+    const viewer = ref.current;
+    if (!viewer) return;
+    const { theta, radius } = viewer.getCameraOrbit();
+    viewer.cameraOrbit = `${theta}rad 1deg ${radius}m`;
+    viewer.requestUpdate("cameraOrbit");
+    viewer.jumpCameraToGoal();
   };
 
   return (
@@ -87,9 +97,10 @@ export default function LandmarkModelPreview({
         {children}
       </model-viewer>
       <div role="group" aria-label="Model preview controls" className={styles.controls}>
-        <button type="button" disabled={!canOrbit} onClick={() => zoom(0.8)}>Zoom in</button>
-        <button type="button" disabled={!canOrbit} onClick={() => zoom(1.25)}>Zoom out</button>
-        <button type="button" disabled={!canOrbit} onClick={reset}>Reset view</button>
+        <button type="button" disabled={!canAdjustView} onClick={() => zoom(0.8)}>Zoom in</button>
+        <button type="button" disabled={!canAdjustView} onClick={() => zoom(1.25)}>Zoom out</button>
+        {showOverheadView && <button type="button" disabled={!canAdjustView} onClick={overhead}>Overhead view</button>}
+        <button type="button" disabled={!canAdjustView} onClick={reset}>Reset view</button>
         <label className={styles.exposure}>
           Preview exposure
           <input type="range" aria-label="Preview exposure" min="0.35" max="1.5" step="0.05"

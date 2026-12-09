@@ -30,10 +30,11 @@ test("destination review distinguishes both institution and site", () => {
   assert.equal(destinationKey("a", ""), "");
 });
 
-test("modeler facing follows the saved glTF yaw convention", () => {
+test("modeler facing points Unity forward toward the selected glTF target", () => {
   const spawn = { x: 3, z: 2 };
-  assert.equal(facingYawFromTarget(spawn, { x: 3, z: 1 }), 0);
-  assert.equal(facingYawFromTarget(spawn, { x: 4, z: 2 }), -90);
-  assert.equal(facingYawFromTarget(spawn, { x: 2, z: 2 }), 90);
+  assert.equal(facingYawFromTarget(spawn, { x: 3, z: 3 }), 0);
+  assert.equal(facingYawFromTarget(spawn, { x: 3, z: 1 }), 180);
+  assert.equal(facingYawFromTarget(spawn, { x: 4, z: 2 }), 90);
+  assert.equal(facingYawFromTarget(spawn, { x: 2, z: 2 }), -90);
   assert.equal(facingYawFromTarget(spawn, { x: 3.02, z: 2 }), null);
 });

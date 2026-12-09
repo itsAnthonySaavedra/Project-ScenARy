@@ -328,6 +328,8 @@ const ModelerWorkspace = () => {
       normalizeContentType(item.type) === MODEL_CONTENT_TYPE &&
       selectedLandmark &&
       (
+        item.id === selectedLandmark.vrPublishedContentId ||
+        item.id === selectedLandmark.vrDraftContentId ||
         item.targetId === selectedLandmark.id ||
         item.data?.landmarkId === selectedLandmark.id ||
         linkedContent.includes(item.id)
@@ -346,11 +348,14 @@ const ModelerWorkspace = () => {
     (selectedLandmark?.vrDraftContentId &&
       pointedDraft && ![...completedModelReviewStatuses, "Published"].includes(pointedDraft.status)),
   );
-  const hasPublishedModel = Boolean(
-    selectedLandmark?.vrPublishedContentId ||
-    contents.some((item) => linkedContent.includes(item.id) &&
-      normalizeContentType(item.type) === MODEL_CONTENT_TYPE && item.status === "Published"),
-  );
+  const officialModelId = selectedLandmark?.vrPublishedContentId;
+  const publishedModel = vrModels.find((item) => item.status === "Published" &&
+    (officialModelId ? item.id === officialModelId : linkedContent.includes(item.id)));
+  const modelBeingReplaced = revisionSource || publishedModel;
+  const submissionTitle = title.trim() || modelBeingReplaced?.title ||
+    siteName + (stops.length ? " virtual tour" : " VR model");
+  const missingRevisionPois = (Array.isArray(modelBeingReplaced?.data?.exhibits) ? modelBeingReplaced.data.exhibits : [])
+    .filter(({ poiId }) => !stops.some((stop) => stop.poiId === poiId)).length;
   const hasAR = hasReadyARForLandmark(selectedLandmark, pois, contents);
   const referenceAssets = [
     ...(getSafeAssetUrl(floorPlan?.url)
@@ -489,13 +494,14 @@ const ModelerWorkspace = () => {
       setError("This model's site is no longer assigned to the active institution.");
       return;
     }
-    resetModel();
+    if (selectedLandmarkId !== landmarkId) resetModel();
     setSelectedLandmarkId(landmarkId);
     setRevisionSource(item);
-    setTitle(item.title ? `${item.title} (revision)` : "");
-    setNotice("Upload the revised model below. The current published version, if any, stays live until the Curator approves this revision.");
+    setTitle((currentTitle) => (selectedLandmarkId === landmarkId && currentTitle) || item.title || "");
+    setNotice("");
     setFormError("");
     modelUploadSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    fileInputRef.current?.focus({ preventScroll: true });
   };
 
   const reportSavedTour = async (saved) => {
@@ -565,11 +571,10 @@ const ModelerWorkspace = () => {
       if (stops.length) {
         const tour = await createPlacedTour(file, selectedLandmark.id, stops,
           spawnPointEnabled ? normalizeModelSpawnPoint(spawnPoint) : null);
-        const tourTitle = title.trim() || `${selectedLandmark.landmarkName || selectedLandmark.institutionName || "Site"} virtual tour`;
-        const saved = await saveTourDraft(tour, { landmark: selectedLandmark, institutionId }, tourTitle, setUploadProgress, {
+        const saved = await saveTourDraft(tour, { landmark: selectedLandmark, institutionId }, submissionTitle, setUploadProgress, {
           modelerUid: currentUser.uid,
           allowedInstitutionId: institutionId,
-          revisionOf: revisionSource?.id || null,
+          revisionOf: modelBeingReplaced?.id || null,
         });
         rememberReceipt(saved);
         setReview(null);
@@ -577,18 +582,16 @@ const ModelerWorkspace = () => {
         resetModel();
         return;
       }
-      const modelTitle = title.trim() ||
-        `${selectedLandmark.landmarkName || selectedLandmark.institutionName || "Site"} VR model`;
       const saved = await savePlainModelDraft({
         landmarkId: selectedLandmark.id,
         institutionId,
         file,
         modelUrl: modelUrl.trim(),
-        title: modelTitle,
+        title: submissionTitle,
         spawn: spawnPointEnabled ? serializeModelSpawnPoint(spawnPoint) : undefined,
         modelerUid: currentUser.uid,
         onProgress: setUploadProgress,
-        revisionOf: revisionSource?.id || null,
+        revisionOf: modelBeingReplaced?.id || null,
       });
       rememberReceipt(saved, file?.name || modelUrl.trim());
       setReview(null);
@@ -601,7 +604,7 @@ const ModelerWorkspace = () => {
           entityType: "content",
           entityId: saved.id,
           metadata: {
-            title: modelTitle,
+            title: submissionTitle,
             institutionId,
             landmarkId: selectedLandmark.id,
             fileName: saved.fileName,
@@ -801,7 +804,20 @@ const ModelerWorkspace = () => {
 
       <div className={workspace.stack}>
         <section id="modeler-upload" ref={modelUploadSectionRef} className={workspace.card}>
-          <h2>Upload your 3D model</h2>
+          <h2>{modelBeingReplaced ? "Update your 3D model" : "Upload your 3D model"}</h2>
+          {publishedModel && (
+            <div className={workspace.currentModel}>
+              <div>
+                <strong>Live model · {publishedModel.title || "Untitled VR model"}</strong>
+                <p>{hasPendingModelDraft
+                  ? "An update is already awaiting curator review."
+                  : "Visitors can keep using this version while the curator reviews your update."}</p>
+              </div>
+              {!revisionSource && <button type="button" className={commonStyles.btnPrimary}
+                disabled={saving || checkingModel || hasPendingModelDraft}
+                onClick={() => startModelRevision(publishedModel)}>Update model</button>}
+            </div>
+          )}
           <p>Upload a <strong>glTF Binary (.glb)</strong> with its textures embedded. The preview checks how the exported model will appear in ScenARy.</p>
           <details className={workspace.inlineHelp}>
             <summary>Export a textured GLB from Blender</summary>
@@ -812,16 +828,6 @@ const ModelerWorkspace = () => {
             </ol>
             <p><a href="https://docs.blender.org/manual/en/latest/render/cycles/baking.html" target="_blank" rel="noreferrer">Blender baking guide</a></p>
           </details>
-          {hasPublishedModel && (
-            <p role="status" style={{ color: "#f3d16f" }}>
-              A published model is already live. Submitting a revision will not replace it until Curator approval.
-            </p>
-          )}
-          {revisionSource && (
-            <p style={{ color: "#aaa" }}>
-              Revising <strong>{revisionSource.title || "the selected model"}</strong>. Upload the updated GLB or interactive tour package below.
-            </p>
-          )}
           <form onSubmit={openReview} className={workspace.stack}>
             <label>
               Model title (optional)
@@ -835,7 +841,7 @@ const ModelerWorkspace = () => {
               />
             </label>
             <label>
-              Choose a GLB file
+              {modelBeingReplaced ? "Choose the updated GLB file" : "Choose a GLB file"}
               <input className={workspace.file}
                 ref={fileInputRef}
                 type="file"
@@ -846,6 +852,9 @@ const ModelerWorkspace = () => {
               />
             </label>
             {checkingModel && <p role="status">Checking the GLB…</p>}
+            {modelBeingReplaced && file && <p className={workspace.muted}>
+              Place the starting point and any POIs on the updated GLB before you send it for review.
+            </p>}
             <details className={workspace.inlineHelp}>
               <summary>Use a model link</summary>
             <label>
@@ -1060,9 +1069,9 @@ const ModelerWorkspace = () => {
                         borderRadius: 7,
                         padding: "8px 12px",
                       }}
-                      title="Upload a replacement model for Curator review."
+                      disabled={saving || checkingModel || hasPendingModelDraft}
                     >
-                      {item.revisionRequestedAt ? "Start requested revision" : "Start revision"}
+                      {item.revisionRequestedAt ? "Make requested update" : "Update model"}
                     </button>
                   )}
                   {!item.developerApproved && ["Rejected", "Changes Requested"].includes(item.status) && (
@@ -1124,12 +1133,17 @@ const ModelerWorkspace = () => {
           <dl className={workspace.details}>
             <dt>Institution</dt><dd>{activeInstitutionName}</dd>
             <dt>Site</dt><dd>{siteName}</dd>
-            <dt>Title</dt><dd>{title.trim() || siteName + (stops.length ? " virtual tour" : " VR model")}</dd>
+            <dt>Title</dt><dd>{submissionTitle}</dd>
             <dt>Model</dt><dd>{file?.name || modelUrl.trim()}</dd>
             <dt>Starting point</dt><dd>{spawnPointEnabled ? "Custom position and direction" : hasEmbeddedSpawn ? "From the exported model" : "Default visitor position"}</dd>
             <dt>POI links</dt><dd>{stops.length ? stops.map((marker) => poiOptions.find((poi) => poi.id === marker.poiId)?.name || marker.poiId).join(", ") : "None in this model submission"}</dd>
           </dl>
-          {hasPublishedModel && <p>The current live model stays available during Curator review.</p>}
+          {publishedModel && <p>The current live model stays available during curator review.</p>}
+          {missingRevisionPois > 0 && <p className={workspace.textureWarning} role="status">
+            {missingRevisionPois === 1
+              ? "One POI from the previous model is missing a marker in this update."
+              : `${missingRevisionPois} POIs from the previous model are missing markers in this update.`}
+          </p>}
           {blockers.length > 0 && <ul>{blockers.map((blocker) => <li key={blocker}>{blocker}</li>)}</ul>}
         </>}
         {formError && <p role="alert" className={workspace.error}>{formError}</p>}
@@ -1145,7 +1159,7 @@ const ModelerWorkspace = () => {
           allowedInstitutionId={institutionId}
           allowedLandmarkId={selectedLandmark?.id || null}
           modelerUid={currentUser?.uid || null}
-          revisionSource={revisionSource}
+          revisionSource={modelBeingReplaced}
           onClose={() => setIsTourUploadOpen(false)}
           onSaved={async (saved) => {
             setIsTourUploadOpen(false);

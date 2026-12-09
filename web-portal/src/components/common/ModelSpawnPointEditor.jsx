@@ -3,6 +3,7 @@ import commonStyles from "./Common.module.css";
 import { createDefaultModelSpawnPoint, facingYawFromTarget } from "../../lib/modelSpawnPoint";
 import { MAX_TOUR_STOPS } from "../../lib/tourPackage.js";
 import LandmarkModelPreview from "./LandmarkModelPreview";
+import styles from "./LandmarkModelPreview.module.css";
 
 const axes = ["x", "y", "z"];
 const formatVector = (vector = {}) => axes.map((axis) => `${Number(vector[axis]) || 0}m`).join(" ");
@@ -25,10 +26,13 @@ const ModelSpawnPointEditor = ({
   const selectedPoi = poiOptions.find((poi) => poi.id === poiId);
   const selectedMarker = stops.find((marker) => marker.poiId === poiId);
   const modelStatus = modelLoad?.url === modelUrl ? modelLoad.status : "loading";
+  const hasCustomStart = enabled && spawnPoint.positionChosen;
   const placementActive = Boolean(!disabled && placement && placement.url === modelUrl &&
-    (placement.kind === "stop" ? allowStops && selectedPoi : enabled));
+    (placement.kind === "stop" ? allowStops && selectedPoi : modelerMode || enabled));
+  const settingFacing = placementActive && placement.kind === "facing";
 
   const updateAxis = (vector, axis, axisValue) => {
+    if (modelerMode && !enabled) onEnabledChange(true);
     onChange({
       ...spawnPoint,
       ...(vector === "position" ? { positionChosen: true } : {}),
@@ -52,15 +56,24 @@ const ModelSpawnPointEditor = ({
         return;
       }
       onChange({ ...spawnPoint, positionChosen: true, coordinateSpace: "gltf", position, surfaceNormal });
-      setPlacementMessage(modelerMode ? "Starting point placed. You can now set the facing direction." : "Player spawn placed.");
+      if (modelerMode) {
+        onEnabledChange(true);
+        startPlacement("facing");
+        return;
+      }
+      setPlacementMessage("Player spawn placed.");
     } else if (placement.kind === "facing") {
       const yaw = facingYawFromTarget(spawnPoint.position, position);
       if (yaw === null) {
         setPlacementMessage("Click a spot a little farther from the starting point.");
         return;
       }
-      onChange({ ...spawnPoint, rotation: { ...spawnPoint.rotation, y: yaw } });
-      setPlacementMessage("Facing direction set.");
+      onChange({
+        ...spawnPoint,
+        rotation: { ...spawnPoint.rotation, y: yaw },
+        facingDistance: Math.min(12, Math.hypot(position.x - spawnPoint.position.x, position.z - spawnPoint.position.z)),
+      });
+      setPlacementMessage("Starting point and facing direction set.");
     } else if (selectedMarker || stops.length < MAX_TOUR_STOPS) {
       if (selectedMarker) {
         onStopsChange(stops.map((marker) => marker.id === selectedMarker.id ? { ...marker, position, surfaceNormal } : marker));
@@ -75,8 +88,8 @@ const ModelSpawnPointEditor = ({
   const startPlacement = (kind) => {
     setPlacement({ kind, url: modelUrl });
     setPlacementMessage(kind === "spawn"
-      ? (modelerMode ? "Click the ground where visitors should start." : "Click the ground where the player should start.")
-      : kind === "facing" ? "Click ahead of the starting point to set the direction visitors face."
+      ? (modelerMode ? "1 of 2 · Click the ground where visitors should start." : "Click the ground where the player should start.")
+      : kind === "facing" ? "2 of 2 · Click where visitors should look when they arrive."
         : "Click where visitors should approach this point of interest.");
   };
   const cancelPlacement = () => {
@@ -86,10 +99,11 @@ const ModelSpawnPointEditor = ({
   const spawnPosition = formatVector(spawnPoint.position);
   const spawnNormal = formatVector(spawnPoint.surfaceNormal);
   const heading = (Number(spawnPoint.rotation?.y) || 0) * Math.PI / 180;
+  const facingDistance = spawnPoint.facingDistance || 2;
   const facingPosition = formatVector({
-    x: Number(spawnPoint.position.x) - Math.sin(heading),
-    y: Number(spawnPoint.position.y) + 0.15,
-    z: Number(spawnPoint.position.z) - Math.cos(heading),
+    x: Number(spawnPoint.position.x) + Math.sin(heading) * facingDistance,
+    y: Number(spawnPoint.position.y) + 0.25,
+    z: Number(spawnPoint.position.z) + Math.cos(heading) * facingDistance,
   });
 
   const reportModelStatus = (status, scene) => {
@@ -105,10 +119,10 @@ const ModelSpawnPointEditor = ({
       position: spawnPosition,
       normal: spawnNormal,
     });
-    if (modelerMode && spawnPoint.positionChosen) {
+    if (modelerMode && spawnPoint.positionChosen && !settingFacing) {
       modelViewer.updateHotspot({ name: "hotspot-facing", position: facingPosition });
     }
-  }, [enabled, modelStatus, spawnPosition, spawnNormal, facingPosition, modelerMode, spawnPoint.positionChosen]);
+  }, [enabled, modelStatus, spawnPosition, spawnNormal, facingPosition, modelerMode, spawnPoint.positionChosen, settingFacing]);
 
   const coordinateControls = (
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 8rem), 1fr))", gap: "0.6rem", marginTop: 10 }}>
@@ -136,20 +150,39 @@ const ModelSpawnPointEditor = ({
 
   return (
     <fieldset style={{ minWidth: 0, border: "1px solid #444", padding: "0.9rem", margin: "1rem 0 0", color: "#ddd" }}>
-      <legend style={{ padding: "0 0.35rem", color: "#d4af37" }}>{allowStops ? "Visitor starting point and POI placement" : "Visitor starting point"}</legend>
-      <label style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+      <legend style={{ padding: "0 0.35rem", color: "#d4af37" }}>{modelerMode && allowStops ? "Starting point and POIs" : "Visitor starting point"}</legend>
+      {!modelerMode && <label style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
         <input type="checkbox" checked={enabled} disabled={disabled} onChange={(event) => {
           cancelPlacement();
           onEnabledChange(event.target.checked);
         }} />
-        {modelerMode ? "Use a custom visitor starting point" : "Set a spawn point for this model"}
-      </label>
-      {enabled && (modelerMode ? <details>
-        <summary>Advanced position and rotation</summary>
-        {coordinateControls}
-      </details> : coordinateControls)}
+        Set a spawn point for this model
+      </label>}
+      {!modelerMode && enabled && coordinateControls}
       {(enabled || allowStops || onPreviewStatus) && modelUrl && (
         <div style={{ marginTop: "0.9rem", border: "1px solid #444", borderRadius: 8, padding: "0.75rem", background: "#151515" }}>
+          {modelerMode && <div className={styles.startActions}>
+            <button type="button" className={commonStyles.btnPrimary}
+              disabled={disabled || modelStatus !== "ready"} onClick={() => startPlacement("spawn")}>
+              {hasCustomStart ? "Move starting point" : "Place starting point"}
+            </button>
+            {hasCustomStart && !placementActive && <>
+              <button type="button" className={commonStyles.btnOutline}
+                disabled={disabled || modelStatus !== "ready"} onClick={() => startPlacement("facing")}>Change facing</button>
+              <button type="button" className={commonStyles.btnOutline} disabled={disabled} onClick={() => {
+                onChange(createDefaultModelSpawnPoint());
+                onEnabledChange(false);
+                cancelPlacement();
+              }}>Use model start</button>
+            </>}
+            {placementActive && <button type="button" className={commonStyles.btnOutline}
+              onClick={cancelPlacement}>{settingFacing ? "Keep current direction" : "Cancel placement"}</button>}
+          </div>}
+          {modelerMode && <p role="status" className={styles.startStatus}>
+            {modelStatus === "error" ? "This GLB could not be previewed. Check the export and choose the file again."
+              : modelStatus === "loading" ? "Loading model preview…"
+                : placementMessage || (hasCustomStart ? "Starting point set." : "Choose Place starting point to pick where visitors start and where they look.")}
+          </p>}
           {allowStops && <div className={commonStyles.formGroup} id={poiSectionId}>
             <label htmlFor={poiFieldId}>Point of Interest (POI) to place</label>
             <select id={poiFieldId} className={commonStyles.formControl} value={selectedPoi?.id || ""} disabled={disabled}
@@ -162,23 +195,16 @@ const ModelSpawnPointEditor = ({
               : "When the Curator adds a POI with ready content, it will appear here."}</small>
             {stops.length >= MAX_TOUR_STOPS && <small>All {MAX_TOUR_STOPS} marker slots are in use. Reposition an existing marker or remove one.</small>}
           </div>}
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+          {(!modelerMode || allowStops) && <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
             {allowStops && <button type="button" className={commonStyles.btnPrimary}
               disabled={disabled || modelStatus !== "ready" || !selectedPoi || (!selectedMarker && stops.length >= MAX_TOUR_STOPS)}
               onClick={() => startPlacement("stop")}>{selectedMarker ? "Reposition POI marker" : "Place POI marker"}</button>}
-            {(enabled || modelerMode) && <button type="button" className={commonStyles.btnOutline}
+            {!modelerMode && enabled && <button type="button" className={commonStyles.btnOutline}
               disabled={disabled || modelStatus !== "ready"}
-              onClick={() => {
-                if (!enabled) onEnabledChange(true);
-                startPlacement("spawn");
-              }}>{modelerMode ? "Place starting point" : "Place spawn"}</button>}
-            {modelerMode && enabled && spawnPoint.positionChosen && <button type="button" className={commonStyles.btnOutline}
-              disabled={disabled || modelStatus !== "ready"}
-              onClick={() => startPlacement("facing")}>Set facing direction</button>}
-            {placementActive && <button type="button" className={commonStyles.btnOutline}
+              onClick={() => startPlacement("spawn")}>Place spawn</button>}
+            {!modelerMode && placementActive && <button type="button" className={commonStyles.btnOutline}
               onClick={cancelPlacement}>Cancel placement</button>}
-          </div>
-          {modelerMode && placementActive && <p role="status" style={{ color: "#f3d16f", margin: "0 0 .5rem" }}>{placementMessage}</p>}
+          </div>}
           <LandmarkModelPreview
             key={modelUrl}
             viewerRef={modelViewerRef}
@@ -186,6 +212,7 @@ const ModelSpawnPointEditor = ({
             alt="Landmark model preview"
             placementActive={placementActive}
             minCameraOrbit={modelerMode ? "auto auto 12%" : undefined}
+            showOverheadView={modelerMode}
             showMaterialNotice={showMaterialNotice}
             onLoad={(event) => reportModelStatus("ready", event.currentTarget.originalGltfJson)}
             onError={() => reportModelStatus("error")}
@@ -220,10 +247,10 @@ const ModelSpawnPointEditor = ({
             >
               <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: "#111" }} />
             </button>}
-            {modelerMode && enabled && spawnPoint.positionChosen && <span slot="hotspot-facing"
+            {modelerMode && hasCustomStart && !settingFacing && <span slot="hotspot-facing"
               data-position={facingPosition} aria-label="Facing direction"
               style={{ pointerEvents: "none", background: "#f3d16f", color: "#18130b", padding: "4px 8px", borderRadius: 6 }}>
-              Facing
+              Look here
             </span>}
             {stops.map((stop, index) => (
               <span key={stop.id}
@@ -235,11 +262,15 @@ const ModelSpawnPointEditor = ({
               </span>
             ))}
           </LandmarkModelPreview>
-          {!(modelerMode && placementActive) && <small role="status" style={{ display: "block", minHeight: "1.1rem", marginTop: "0.45rem", color: "#d4af37" }}>
+          {!modelerMode && <small role="status" style={{ display: "block", minHeight: "1.1rem", marginTop: "0.45rem", color: "#d4af37" }}>
             {modelStatus === "error" ? "This GLB could not be previewed. Check the export and choose the file again."
               : modelStatus === "loading" ? "Loading model preview…"
-                : placementMessage || (modelerMode ? "Drag to orbit. Choose Place starting point when you’re ready." : "Drag to orbit and zoom in before placing a point-of-interest marker.")}
+                : placementMessage || "Drag to orbit and zoom in before placing a point-of-interest marker."}
           </small>}
+          {modelerMode && modelStatus === "ready" && <details>
+            <summary>Advanced position and rotation</summary>
+            {coordinateControls}
+          </details>}
           {stops.length > 0 && <ol>
             {stops.map((stop) => {
               const poi = poiOptions.find((option) => option.id === stop.poiId);

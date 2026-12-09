@@ -39,10 +39,11 @@ export const serializeModelSpawnPoint = (spawnPoint) => {
   };
 };
 
-// Match the existing Unity conversion, which mirrors glTF Z and negates saved yaw.
+// A glTF node's +Z becomes the player's forward direction after glTFast
+// mirrors X. The mobile loader negates tagged glTF yaw for the same reason.
 export function facingYawFromTarget(position, target) {
   const x = Number(target.x) - Number(position.x);
   const z = Number(target.z) - Number(position.z);
   if (!Number.isFinite(x) || !Number.isFinite(z) || Math.hypot(x, z) < 0.05) return null;
-  return Math.round(Math.atan2(-x, -z) * 180 / Math.PI) || 0;
+  return Math.round(Math.atan2(x, z) * 180 / Math.PI) || 0;
 }

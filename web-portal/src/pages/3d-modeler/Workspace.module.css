@@ -24,6 +24,17 @@
 .steps li { padding-inline-start: .15rem; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .625rem; }
 .muted { color: var(--color-text-muted, #bcb3a5); }
+.currentModel {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .75rem 1rem;
+  border: 1px solid #645326;
+  border-radius: .65rem;
+  padding: .75rem 1rem;
+}
+.currentModel p { margin-bottom: 0; }
 .file { max-width: 100%; font: inherit; }
 .file::file-selector-button { margin-inline-end: .6rem; padding: .55rem .8rem; cursor: pointer; font: inherit; }
 .inlineHelp { border-block-start: 1px solid var(--color-border, #38312a); padding-block-start: .7rem; }
