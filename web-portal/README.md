@@ -22,13 +22,13 @@ The Firebase-hosted `/__/auth/action` page cannot be styled by the portal. The p
 
 ## Export, upload, and publish an interactive tour
 
-1. Set up the landmark and its POIs, create complete AR content, and assign that content to its landmark or stops.
-2. Open **POIs** as the Curator and choose **Export POIs for Unity** on the landmark's card. The JSON contains landmark and POI IDs, names, and available content types.
-3. The internal ScenARy Designer uses the assigned institution's reference files and POI data to link model objects to existing POIs, then exports a ZIP with `model.glb` and `tour.json`.
-4. In the Designer **Design Workspace**, choose **Import tour ZIP**. The portal saves the GLB to Firebase Storage and the trigger links with the draft in Firestore.
-5. The Designer's submission records technical approval. The Curator previews and verifies the model; approval publishes the ready AR content and VR model together. The same workspace also supports direct GLB uploads for landmark models.
+1. Set up the site and its Points of Interest (POIs). Link ready AR content to the site or its POIs.
+2. In the **Model Creator Workspace**, select the institution and site. Upload a textured GLB, verify the preview, and place the visitor starting point.
+3. Pick a ready POI and place its marker on the model. Repeat for other POIs, then review the destination and submit. A GLB without POI markers can also be submitted for review.
+4. For a tour already authored in Unity, choose **Import a tour from Unity** and select the exported ZIP containing `model.glb` and `tour.json`. The workspace can export the current site's POI catalog for that Unity workflow.
+5. The submission records Model Creator approval. The Curator verifies the model and publishes it with the ready AR content.
 
-The portal stores the GLB in Firebase Storage and the object-to-POI links in Firestore. The app draws the distance indicators from those links and opens the POI's published Information, Fun Facts, and Quiz content. Older GLB-only app builds need one update for interactive stops.
+The portal stores the GLB in Firebase Storage and the object-to-POI links in Firestore. Mobile builds that support interactive tours use those links to show distance indicators and open a POI's published Information, Fun Facts, and Quiz content.
 
 ## Interactive tours checkpoint
 

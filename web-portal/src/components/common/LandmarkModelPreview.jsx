@@ -18,7 +18,7 @@ function hasMostlyWhiteMaterials(scene) {
 }
 
 export default function LandmarkModelPreview({
-  src, alt, viewerRef, onLoad, onError, onClick, placementActive = false, showMaterialNotice = true, children,
+  src, alt, viewerRef, onLoad, onError, onClick, placementActive = false, showMaterialNotice = true, minCameraOrbit, children,
 }) {
   const internalRef = useRef(null);
   const ref = viewerRef ?? internalRef;
@@ -63,6 +63,7 @@ export default function LandmarkModelPreview({
         alt={alt}
         camera-controls={placementActive ? undefined : ""}
         camera-orbit={defaultOrbit}
+        min-camera-orbit={minCameraOrbit}
         environment-image="neutral"
         tone-mapping="neutral"
         exposure={exposure}

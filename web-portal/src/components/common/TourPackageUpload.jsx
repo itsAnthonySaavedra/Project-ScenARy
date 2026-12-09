@@ -13,6 +13,7 @@ export default function TourPackageUpload({
   allowedLandmarkId = null,
   modelerUid = null,
   revisionSource = null,
+  modelerImport = false,
 }) {
   const fileId = useId();
   const titleId = useId();
@@ -23,6 +24,7 @@ export default function TourPackageUpload({
   const [saving, setSaving] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState("");
+  const close = () => { if (!saving) onClose(); };
 
   const chooseFile = async (event) => {
     const file = event.target.files?.[0];
@@ -36,7 +38,7 @@ export default function TourPackageUpload({
       const parsed = await readTourPackage(file);
       const destination = await inspectTourTarget(parsed.manifest, { includeDrafts: true });
       if (allowedInstitutionId && destination.institutionId !== allowedInstitutionId) {
-        throw new Error("This Model Creator account can only upload tours for its assigned institution.");
+        throw new Error(modelerImport ? "This package belongs to a different institution. Choose the matching institution and site in the workspace." : "This Model Creator account can only upload tours for its assigned institution.");
       }
       if (allowedLandmarkId && destination.landmark.id !== allowedLandmarkId) {
         throw new Error("Select the active site in the workspace before importing its tour ZIP.");
@@ -61,6 +63,11 @@ export default function TourPackageUpload({
   const submit = async (event) => {
     event.preventDefault();
     if (!tour || !target || !title.trim() || checking || saving) return;
+    if ((allowedInstitutionId && target.institutionId !== allowedInstitutionId) ||
+      (allowedLandmarkId && target.landmark.id !== allowedLandmarkId)) {
+      setError("The destination changed. Choose the matching site and check the package again.");
+      return;
+    }
     setSaving(true);
     setError("");
     setProgress(0);
@@ -78,15 +85,15 @@ export default function TourPackageUpload({
     }
   };
 
-  const close = () => { if (!saving) onClose(); };
   const institutionName = target && (institutions.find((item) => item.id === target.institutionId)?.name ||
     target.landmark.institutionName || target.institutionId);
   return (
-    <Modal isOpen onClose={close} title="Upload interactive tour"
+    <Modal isOpen onClose={close} title={modelerImport ? "Import a tour from Unity" : "Upload interactive tour"}
       actions={<button type="button" className={styles.btnCancel} onClick={close} disabled={saving}>Cancel</button>}>
       <form onSubmit={submit}>
         <div className={styles.formGroup}>
-          <label htmlFor={fileId}>Unity tour ZIP</label>
+          {modelerImport && <p>Choose the ZIP from the Unity tour exporter. It includes your GLB and the links between model objects and this site’s Points of Interest (POIs).</p>}
+          <label htmlFor={fileId}>{modelerImport ? "Choose Unity tour package (.zip)" : "Unity tour ZIP"}</label>
           <input id={fileId} type="file" accept=".zip,application/zip" onChange={chooseFile} disabled={checking || saving} />
           {checking && <p role="status">Checking the ZIP, site, and linked points of interest…</p>}
           {tour && <small>{tour.name}</small>}
@@ -100,7 +107,7 @@ export default function TourPackageUpload({
             </div>
             <p><strong>{target.landmark.landmarkName || target.landmark.institutionName || "Site"}</strong> · {institutionName}</p>
             <ul>
-              {target.stops.map((stop) => <li key={stop.anchor}>{stop.anchor} → {stop.name}</li>)}
+              {target.stops.map(({ anchor, name }) => <li key={anchor}>{name}</li>)}
             </ul>
             <p>
               {revisionSource
@@ -111,7 +118,7 @@ export default function TourPackageUpload({
         )}
         {error && <p role="alert" style={{ color: "#fca5a5" }}>{error}</p>}
         {saving && <div role="status">
-          <p>{progress >= 100 ? "Saving the model and trigger links…" : `Uploading model… ${Math.floor(progress)}%`}</p>
+          <p>{progress >= 100 ? "Saving the model and POI links…" : `Uploading model… ${Math.floor(progress)}%`}</p>
           <progress value={progress} max="100" aria-label="Tour upload progress" />
         </div>}
         <button type="submit" className={styles.btnPrimary} disabled={!target || !title.trim() || checking || saving}>

@@ -109,7 +109,7 @@ export const evaluatePoiReadiness = (contentIds = [], contents = [], isAvailable
   const missingTypes = ["Information", "Quiz", "Fun Fact"].filter((type) => !types.has(type));
   const reasons = [];
   if (missingTypes.length > 0) {
-    reasons.push(`missing visitor-stop information: ${missingTypes.join(", ")}`);
+    reasons.push(`missing POI information: ${missingTypes.join(", ")}`);
   }
   if (notReadyItems.length > 0) {
     reasons.push(

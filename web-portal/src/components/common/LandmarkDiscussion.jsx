@@ -92,6 +92,7 @@ function LandmarkDiscussionThread({
   landmarkId,
   landmarkName,
   suspended,
+  expanded,
   currentRole,
   currentUser,
 }) {
@@ -119,7 +120,7 @@ function LandmarkDiscussionThread({
     () => collection(db, "institutions", institutionId, "landmarkChannels", landmarkId, "messages"),
     [institutionId, landmarkId],
   );
-  const visible = open && !suspended;
+  const visible = (expanded ?? open) && !suspended;
   const handleTimelineScroll = useCallback((event) => {
     const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
     followLatest.current = scrollHeight - scrollTop - clientHeight < 48;
@@ -255,7 +256,7 @@ function LandmarkDiscussionThread({
           <h3 id={headingId}>Model Creator–Curator discussion</h3>
           {landmarkName && <p>{landmarkName}</p>}
         </div>
-        <button
+        {expanded === undefined && <button
           type="button"
           className={styles.secondary}
           aria-expanded={visible}
@@ -270,7 +271,7 @@ function LandmarkDiscussionThread({
           }}
         >
           {open ? "Close chat" : "Open chat"}
-        </button>
+        </button>}
       </div>
       <div id={regionId} hidden={!visible}>
         {visible && (
@@ -342,6 +343,7 @@ export default function LandmarkDiscussion({
   landmarkId,
   landmarkName,
   suspended = false,
+  expanded,
 }) {
   const { currentRole, currentUser } = useAuth();
   if (!institutionId || !landmarkId || !currentUser ||
@@ -349,6 +351,6 @@ export default function LandmarkDiscussion({
 
   return <LandmarkDiscussionThread
     key={`${currentUser.uid}/${currentRole}/${institutionId}/${landmarkId}`}
-    {...{ institutionId, landmarkId, landmarkName, suspended, currentRole, currentUser }}
+    {...{ institutionId, landmarkId, landmarkName, suspended, expanded, currentRole, currentUser }}
   />;
 }

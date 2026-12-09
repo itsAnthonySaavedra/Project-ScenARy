@@ -8,7 +8,7 @@ export const getPoiPublishBlockers = ({
 }) => {
   const blockers = [];
   if (readiness.missingTypes.length > 0) {
-    blockers.push("Add one Information item, one Fun Fact, and one Quiz for this stop.");
+    blockers.push("Add one Information item, one Fun Fact, and one Quiz for this POI.");
   }
   if (readiness.notReadyItems.length > 0) {
     blockers.push(`Finish the content checks for: ${readiness.notReadyItems.map((item) => item.title || item.type).join(", ")}.`);
@@ -19,8 +19,8 @@ export const getPoiPublishBlockers = ({
   if (unpublishedItems.length > 0) {
     blockers.push(`Publish these items first: ${unpublishedItems.map((item) => item.title || item.type).join(", ")}.`);
   }
-  if (!hasReferenceImage) blockers.push("Add one clear reference photo showing the stop and its plaque or sign.");
-  if (!hasSiteQr) blockers.push("Generate the site QR code before saving this stop.");
+  if (!hasReferenceImage) blockers.push("Add one clear reference photo showing the POI and its plaque or sign.");
+  if (!hasSiteQr) blockers.push("Generate the site QR code before saving this POI.");
   if (!Number.isFinite(Number(markerWidthMeters)) || Number(markerWidthMeters) <= 0) {
     blockers.push("Enter the plaque or sign’s real width in metres.");
   }

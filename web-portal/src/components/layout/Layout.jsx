@@ -12,8 +12,8 @@ import CuratorSetupGate from './CuratorSetupGate';
 const LayoutContent = ({ role }) => {
     return (
         <div className={styles.dashboardContainer}>
-            <Sidebar role={role} />
-            <main className={styles.mainContent}>
+            {role !== "3d-modeler" && <Sidebar role={role} />}
+            <main className={role === "3d-modeler" ? styles.modelerContent : styles.mainContent}>
                 <Header />
                 {role === 'admin' && <AdminActivityFeed />}
                 {role === 'institution' ? (

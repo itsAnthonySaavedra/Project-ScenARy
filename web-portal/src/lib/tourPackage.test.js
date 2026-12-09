@@ -77,6 +77,23 @@ test("flags default white material while accepting deliberate colors", async () 
   assert.equal(whiteMaterial.usesDefaultColor, false);
 });
 
+test("reports default white and missing texture UVs individually in a mixed-material GLB", async () => {
+  const scene = {
+    images: [{ bufferView: 0, mimeType: "image/png" }],
+    textures: [{ source: 0 }],
+    materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0, texCoord: 1 } } }, {}],
+  };
+  const meshes = (attributes) => [{ primitives: [
+    { material: 0, attributes: { POSITION: 0, ...attributes } },
+    { material: 1, attributes: { POSITION: 0 } },
+  ] }];
+  const missingUvs = await inspectTourModel(modelFixture({ ...scene, meshes: meshes({ TEXCOORD_0: 1 }) }));
+  const hasUvs = await inspectTourModel(modelFixture({ ...scene, meshes: meshes({ TEXCOORD_1: 1 }) }));
+  assert.equal(missingUvs.usesDefaultColor, true);
+  assert.equal(missingUvs.missingBaseColorUv, true);
+  assert.equal(hasUvs.missingBaseColorUv, false);
+});
+
 test("replaces the active spawn with a single browser-authored spawn", async () => {
   const spawn = { position: { x: 3, y: 0, z: -2 }, rotation: { y: 90 } };
   const result = await createPlacedTour(modelFixture(), "landmark-1", [stop], spawn);

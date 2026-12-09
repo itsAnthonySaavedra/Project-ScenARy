@@ -1014,7 +1014,7 @@ const POIManagement = ({ adminMode = false }) => {
                 Publish only after the combined photo reference, plaque width, and all three published content types are ready.
               </small>
             </div>
-            <label htmlFor="poi-image" style={{ color: "#fff" }}>Photo reference for finding this stop and plaque/AR tracking (required to publish)</label>
+            <label htmlFor="poi-image" style={{ color: "#fff" }}>Photo reference for finding this POI and its plaque or AR tracking target (required to publish)</label>
             <input
               ref={imageInputRef}
               id="poi-image"
