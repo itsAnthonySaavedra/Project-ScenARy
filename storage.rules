@@ -82,6 +82,7 @@ service firebase.storage {
 
       allow read: if true;
       allow create: if validModel() && (isAdmin() || (isModelCreator()
+        && resource == null
         && isActiveInstitution(institutionId)
         && request.resource.metadata.get('uploadedBy', request.auth.uid) == request.auth.uid));
       allow update: if isAdmin() && validModel();
