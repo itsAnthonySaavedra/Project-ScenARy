@@ -1,15 +1,8 @@
 import React from "react";
-import { Link, Navigate, useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useActiveLandmark } from "../../context/ActiveLandmarkContext";
 import { useCuratorSetup } from "../../context/CuratorSetupContext";
 import { isLandmarkOnHold } from "../../lib/landmarkHold";
-
-const ALLOWED_CURATOR_PATHS = new Set([
-  "/institution/landmarks",
-  "/institution/content",
-  "/institution/pois",
-  "/institution/floor-plan",
-]);
 
 const GateMessage = ({ children }) => (
   <section
@@ -82,14 +75,6 @@ const CuratorSetupGate = ({ children }) => {
   const currentStep = steps[stepIndex];
   const isPoiContentSupportRoute =
     currentStep.key === "poi" && location.pathname === "/institution/content";
-  const canVisitPath =
-    location.pathname === currentStep.path ||
-    isPoiContentSupportRoute ||
-    ALLOWED_CURATOR_PATHS.has(location.pathname);
-
-  if (!canVisitPath) {
-    return <Navigate to={currentStep.path} replace />;
-  }
 
   return (
     <>
@@ -125,7 +110,7 @@ const CuratorSetupGate = ({ children }) => {
                       ? "A Model Creator prepares the 3D experience. Accept it, request edits with feedback, or reject it. The site cannot be published until the experience is accepted."
                       : currentStep.key === "published" && isLandmarkOnHold(landmark)
                         ? `A System Admin put this site on hold${landmark.holdReason ? `: ${landmark.holdReason}` : "."} Make the requested changes, then mark it ready for review in Site Details. Only a System Admin can make it visible to visitors.`
-                        : "Complete and save each required item, then publish the site from its readiness panel. Setup stays locked until this site is ready and published."}
+                        : "Complete and save each required item, then publish the site from its readiness panel. You can visit other curator sections at any time."}
         </p>
         {isPoiContentSupportRoute && (
           <Link

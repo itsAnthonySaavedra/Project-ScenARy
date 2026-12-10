@@ -879,7 +879,7 @@ const LandmarkManagement = () => {
               <button
                 type="button"
                 className={commonStyles.btnOutline}
-                disabled={!selectedLandmarkId || updatingStatus || saving || currentRole === "institution"}
+                disabled={!selectedLandmarkId || updatingStatus || saving}
                 onClick={() => applyLandmarkPublishStatus("Unpublished")}
               >
                 {updatingStatus ? "Updating..." : "Unpublish / Hide"}

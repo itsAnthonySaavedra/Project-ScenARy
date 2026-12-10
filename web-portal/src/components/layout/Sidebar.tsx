@@ -14,13 +14,6 @@ interface SidebarProps {
   role?: "admin" | "superadmin" | "institution" | "3d-modeler";
 }
 
-const ALLOWED_LOCKED_INSTITUTION_PATHS = new Set([
-  "/institution/landmarks",
-  "/institution/content",
-  "/institution/pois",
-  "/institution/floor-plan",
-]);
-
 type PickerSite = { id: string; landmarkName?: string; institutionName?: string; [key: string]: unknown };
 type SiteBadge = { label: string; tone: "published" | "setup" | "hold" | "draft" };
 
@@ -37,10 +30,10 @@ const ActiveLandmarkPicker: React.FC = () => {
     loading,
     setActiveLandmarkId,
   } = useActiveLandmark();
-  const { blocked, error: setupError, loading: setupLoading, progress } = useCuratorSetup();
+  const { loading: setupLoading, progress } = useCuratorSetup();
   const sites = landmarks as PickerSite[];
   const activeSite = sites.find((site) => site.id === activeLandmarkId);
-  const disabled = loading || setupLoading || blocked || Boolean(error || setupError);
+  const disabled = loading || Boolean(error);
   const canSwitch = sites.length > 1;
 
   const [open, setOpen] = useState(false);
@@ -204,33 +197,13 @@ const ActiveLandmarkPicker: React.FC = () => {
 
 const InstitutionSidebarNavigation: React.FC<{ links: Array<{ path: string; icon: string; label: string }> }> = ({ links }) => {
   const location = useLocation();
-  const {
-    blocked,
-    error,
-    loading,
-    locked,
-    lockedLandmarkProgress,
-  } = useCuratorSetup();
+  const { error, loading, locked, lockedLandmarkProgress } = useCuratorSetup();
   const currentStep = lockedLandmarkProgress?.steps?.[lockedLandmarkProgress.stepIndex];
-  const canOpenPoiContent =
-    lockedLandmarkProgress?.steps?.[lockedLandmarkProgress.stepIndex]?.key === "poi";
-  const navigationLocked = loading || Boolean(error) || blocked || locked;
 
   return (
     <>
       {links.map((link) => {
         const isCurrentStep = link.path === currentStep?.path;
-        const isPoiContentSupport = link.path === "/institution/content" && canOpenPoiContent;
-        const isAllowedDuringSetup =
-          !navigationLocked ||
-          isCurrentStep ||
-          isPoiContentSupport ||
-          ALLOWED_LOCKED_INSTITUTION_PATHS.has(link.path);
-
-        // Pages a curator can't use yet (Dashboard, Analytics, Profile) stay hidden until
-        // every site's setup is finished, so the menu only shows what setup needs.
-        if (!isAllowedDuringSetup) return null;
-
         const isActive = location.pathname === link.path;
         // During setup, a pulsing "!" marks the page where the next required step is done.
         const showSetupHint = locked && !loading && !error && isCurrentStep;
@@ -255,11 +228,6 @@ const InstitutionSidebarNavigation: React.FC<{ links: Array<{ path: string; icon
           </NavLink>
         );
       })}
-      {navigationLocked && (
-        <p style={{ padding: "0 1rem", color: "var(--color-text-muted)", fontSize: "0.8rem" }}>
-          Need help? Contact your System Admin. Logout is always available above.
-        </p>
-      )}
     </>
   );
 };
